@@ -832,7 +832,11 @@
       },
       "spec": "tips/posts/2026-11-29-cheongnyeondoyak.json",
       "main_keyword": "청년일자리도약장려금",
-      "last_checked": "2026-11-29"
+      "last_checked": "2026-11-29",
+      "insta": {
+        "set": "sets/2026-11-29/cheongnyeondoyak",
+        "queued": "2026-11-29"
+      }
     },
     {
       "key": "2026-노란우산공제",
@@ -873,7 +877,11 @@
       },
       "spec": "tips/posts/2026-11-29-noranusan.json",
       "main_keyword": "노란우산공제",
-      "last_checked": "2026-11-29"
+      "last_checked": "2026-11-29",
+      "insta": {
+        "set": "sets/2026-11-29/noranusan",
+        "queued": "2026-11-29"
+      }
     },
     {
       "key": "2026-서울-아이키우기좋은기업-육아휴직출산휴가-기업지원금",
@@ -910,7 +918,11 @@
       },
       "spec": "tips/posts/2026-11-29-seoulyuka.json",
       "main_keyword": "서울시 육아휴직 기업지원금",
-      "last_checked": "2026-11-29"
+      "last_checked": "2026-11-29",
+      "insta": {
+        "set": "sets/2026-11-29/seoulyuka",
+        "queued": "2026-11-29"
+      }
     }
   ],
   "skipped": [
