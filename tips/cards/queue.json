@@ -74,8 +74,11 @@
     },
     {
       "set": "sets/2026-11-30/busanenergy",
-      "status": "pending",
-      "post": "2026-부산-소상공인-에너지바우처"
+      "status": "posted",
+      "post": "2026-부산-소상공인-에너지바우처",
+      "posted_at": "2026-11-30T07:59+09:00",
+      "media_id": "17911621089329889",
+      "permalink": "https://www.instagram.com/p/DgV9Wr8obgQ/"
     },
     {
       "set": "sets/2026-11-30/hunryeoncard",
