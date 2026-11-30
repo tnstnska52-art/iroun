@@ -195,8 +195,10 @@
     {
       "type": "story",
       "image": "highlights_ko/6.jpg",
-      "status": "pending",
-      "note": "하이라이트 커버 '들'"
+      "status": "posted",
+      "note": "하이라이트 커버 '들'",
+      "posted_at": "2026-11-30T17:30+09:00",
+      "media_id": "18134429708312997"
     }
   ]
 }
