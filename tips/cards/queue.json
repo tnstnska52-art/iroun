@@ -82,8 +82,11 @@
     },
     {
       "set": "sets/2026-11-30/hunryeoncard",
-      "status": "pending",
-      "post": "2026-기업직업훈련카드"
+      "status": "posted",
+      "post": "2026-기업직업훈련카드",
+      "posted_at": "2026-11-30T10:30+09:00",
+      "media_id": "18111805175214993",
+      "permalink": "https://www.instagram.com/p/DgWOl_IDL6n/"
     },
     {
       "set": "sets/2026-11-30/baeujachulsan",
