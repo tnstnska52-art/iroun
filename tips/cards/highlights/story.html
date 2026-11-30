@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../node_modules/@fontsource/jua/index.css">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+section{width:1080px;height:1920px;position:relative;overflow:hidden;
+ background:radial-gradient(circle at 50% 50%,#ffffff 0 22%,#d4ecfb 55%,#a9d8f5 100%);display:flex;align-items:center;justify-content:center}
+.L{font-family:'Jua';font-size:560px;line-height:1;color:#0054f1;transform:translateY(20px)}
+.lab{position:absolute;bottom:260px;left:0;right:0;text-align:center;font-family:'Jua';font-size:72px;color:#0054f1}
+</style></head><body></body>
+<script>
+const L='IROWOON'.split(''),N=['예상지원금','마감임박','폐업·재기','직원지원금','정책자금','자주묻는질문','이로운소개'];
+document.body.innerHTML=L.map((l,i)=>`<section><div class="L">${l}</div><div class="lab">${N[i]}</div></section>`).join('');
+</script></html>

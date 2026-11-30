@@ -92,6 +92,48 @@
       "set": "sets/2026-11-30/baeujachulsan",
       "status": "pending",
       "post": "2026-배우자-출산휴가-급여"
+    },
+    {
+      "type": "story",
+      "image": "highlights/1.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
+    },
+    {
+      "type": "story",
+      "image": "highlights/2.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
+    },
+    {
+      "type": "story",
+      "image": "highlights/3.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
+    },
+    {
+      "type": "story",
+      "image": "highlights/4.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
+    },
+    {
+      "type": "story",
+      "image": "highlights/5.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
+    },
+    {
+      "type": "story",
+      "image": "highlights/6.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
+    },
+    {
+      "type": "story",
+      "image": "highlights/7.jpg",
+      "status": "pending",
+      "note": "하이라이트 커버 IROWOON"
     }
   ]
 }
