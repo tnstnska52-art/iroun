@@ -179,8 +179,10 @@
     {
       "type": "story",
       "image": "highlights_ko/4.jpg",
-      "status": "pending",
-      "note": "하이라이트 커버 '사'"
+      "status": "posted",
+      "note": "하이라이트 커버 '사'",
+      "posted_at": "2026-11-30T17:29+09:00",
+      "media_id": "18127619602957131"
     },
     {
       "type": "story",
