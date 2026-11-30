@@ -68,41 +68,67 @@ def publish(item, sha):
     return {"media_id": mid, "permalink": link}
 
 
-def save_and_push(q, msg):
+def publish_story(item, sha):
+    """스토리 1장 (하이라이트 커버용). item["image"] 는 tips/cards 기준 경로."""
+    url = f"https://raw.githubusercontent.com/{REPO}/{sha}/tips/cards/{item['image']}"
+    if DRY:
+        print("[DRY_RUN] story", item["image"])
+        return {"media_id": "dry-run"}
+    c = call("POST", f"{IG_USER}/media", media_type="STORIES", image_url=url)["id"]
+    wait_ready(c)
+    return {"media_id": call("POST", f"{IG_USER}/media_publish", creation_id=c)["id"]}
+
+
+def save_and_push(q, msg, item=None):
+    """queue.json 저장 후 push. 실행 중 다른 커밋(매일 작업 등)이 올라왔으면
+    최신 queue.json 을 받아 이 항목의 결과만 다시 적고 올린다(다른 항목은 건드리지 않음)."""
     json.dump(q, open(QUEUE, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     if DRY:
         return
-    subprocess.run(["git", "add", QUEUE], check=True)
-    subprocess.run(["git", "commit", "-m", msg], check=True)
-    subprocess.run(["git", "push"], check=True)
-
-
-def check():
-    """게시 없이 토큰·계정 연결만 확인한다 (읽기 전용 호출 1번)."""
-    print("토큰 있음:", bool(TOKEN), "/ 계정 ID:", IG_USER or "(비어 있음)")
-    if TOKEN and IG_USER:
-        info = call("GET", IG_USER, fields="username,media_count")
-        print("연결 확인:", "@" + info.get("username", "?"), "게시물", info.get("media_count"))
+    key = lambda it: it.get("set") or it.get("image")
+    for _ in range(5):
+        subprocess.run(["git", "add", QUEUE], check=True)
+        subprocess.run(["git", "commit", "-m", msg], check=True)
+        if subprocess.run(["git", "push", "origin", "HEAD:tips-content"]).returncode == 0:
+            return
+        subprocess.run(["git", "fetch", "origin", "tips-content"], check=True)
+        subprocess.run(["git", "reset", "--hard", "origin/tips-content"], check=True)
+        latest = json.load(open(QUEUE, encoding="utf-8"))
+        if item is not None:
+            for it in latest["items"]:
+                if key(it) == key(item):
+                    it.update(item)
+        json.dump(latest, open(QUEUE, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        q["items"] = latest["items"]
+        time.sleep(3)
+    raise SystemExit("queue.json push 실패: 게시는 됐지만 기록을 못 남겼습니다. 중복 게시 주의")
 
 
 def main():
     if DRY:
         check()
     q = json.load(open(QUEUE, encoding="utf-8"))
-    todo = [it for it in q["items"] if it.get("status") == "pending"][:MAX_POSTS]
-    if not todo:
+    stories = [it for it in q["items"] if it.get("status") == "pending" and it.get("type") == "story"]
+    todo = [it for it in q["items"] if it.get("status") == "pending" and it.get("type") != "story"][:MAX_POSTS]
+    if not todo and not stories:
         print("게시할 항목 없음")
         return
     if not DRY and (not TOKEN or not IG_USER):
         sys.exit("IG_ACCESS_TOKEN(Secret) 또는 config.json 의 ig_user_id 가 비어 있습니다.")
     sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    for it in stories:  # 스토리는 간격 없이 순서대로
+        res = publish_story(it, sha)
+        it.update(status="posted", posted_at=datetime.now(KST).isoformat(timespec="minutes"), **res)
+        save_and_push(q, f"인스타 스토리: {it['image']}", it)
+        print("스토리 완료", it["image"])
+        time.sleep(5)
     for n, it in enumerate(todo):
         if n:
             print(f"{GAP}분 대기")
             time.sleep(GAP * 60)
         res = publish(it, sha)
         it.update(status="posted", posted_at=datetime.now(KST).isoformat(timespec="minutes"), **res)
-        save_and_push(q, f"인스타 게시: {it['set']} {res.get('permalink', '')}")
+        save_and_push(q, f"인스타 게시: {it['set']} {res.get('permalink', '')}", it)
         print("게시 완료", it["set"], res.get("permalink"))
 
 
