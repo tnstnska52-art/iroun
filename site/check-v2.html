@@ -121,6 +121,7 @@
 .doz_sys .c2-loan .two label{flex:1;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute2)}
 .doz_sys .c2-loan .c2-sel{height:50px;font-size:16px}
 .doz_sys .c2-fill{flex:1}
+.doz_sys .c2-q-actions{display:grid;gap:8px}
 .doz_sys .c2-ana{background:#fff;border-radius:18px;padding:60px 24px;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center;min-height:520px;justify-content:center}
 .doz_sys .c2-ana h2{margin:0;font-size:22px;line-height:30px;font-weight:800}
 .doz_sys .c2-ana .p{font-size:56px;line-height:66px;font-weight:800;color:var(--blue)}
@@ -661,11 +662,16 @@ function countHero(){var el=document.getElementById('c2-hn');if(!el||S.heroDone)
  if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(es.some(function(x){return x.isIntersecting;})){io.disconnect();go();}},{threshold:.4});io.observe(el);}else go();}
 /* ===== 질문 ===== */
 function choiceQ(key,title,hint,opts,grid,map){return {type:'choice',key:key,title:title,hint:hint,opts:opts,grid:grid||'',map:map};}
+function alphabeticalChoices(key,values){
+ return values.slice().sort(function(left,right){
+  return Qlabel(key,left).localeCompare(Qlabel(key,right),'ko');
+ });
+}
 function Qdef(k){var a=S.ans;switch(k){
  case 'entity':return choiceQ('entity','사업자 유형을\n골라주세요','사업자등록증 기준이에요',['개인사업자','법인사업자'],'',function(o){return o==='법인사업자'?'법인':'개인';});
- case 'industry':return choiceQ('industry','어떤 업종인가요?','가장 가까운 것 하나',INDUSTRIES,'g2');
- case 'province':return choiceQ('province','사업장은 어디에 있나요?','사업장 주소 기준이에요',PROVINCES,'g3',null,function(o){return SHORT[o]||o;});
- case 'district':return choiceQ('district',(SHORT[a.province]||'')+' 어느 시·군·구인가요?','시·군·구마다 따로 하는 지원사업이 많아요',DISTRICTS[a.province]||[],'g3');
+ case 'industry':return choiceQ(k,'어떤 업종인가요?','가장 가까운 것 하나',alphabeticalChoices(k,INDUSTRIES),'g2');
+ case 'province':return choiceQ(k,'사업장은 어디에 있나요?','사업장 주소 기준이에요',alphabeticalChoices(k,PROVINCES),'g3');
+ case 'district':return choiceQ(k,(SHORT[a.province]||'')+' 어느 시·군·구인가요?','시·군·구마다 따로 하는 지원사업이 많아요',alphabeticalChoices(k,DISTRICTS[a.province]||[]),'g3');
  case 'opened':return {type:'opened'};
  case 'revNow':return choiceQ('revNow',YEAR+'년 올해 지금까지\n매출은 어느 정도인가요?',ASK,REVS);
  case 'revLast':return choiceQ('revLast','작년 '+(YEAR-1)+'년 매출은\n얼마였나요?','부가세·종합소득세 신고 기준이에요. '+ASK,REVS);
@@ -677,13 +683,15 @@ function Qdef(k){var a=S.ans;switch(k){
 function advance(){save('irw_c2_ans',S.ans);var n=S.idx+1;if(n>=steps().length){analyzing();return;}S.idx=n;renderQ();}
 function sel(id,opts,cur){return '<select class="c2-sel" id="'+id+'">'+opts.map(function(o){return '<option'+(o===cur?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';}
 function renderQ(){stopTimers();S.view='q';var st=steps();if(S.idx>=st.length)S.idx=st.length-1;var key=st[S.idx],q=Qdef(key),a=S.ans,total=st.length;
- var h='<div class="c2-q"><div class="c2-top"><button type="button" class="bk" data-back aria-label="이전 질문">‹</button><span class="c2-bar"><b style="width:'+Math.round(S.idx/total*100)+'%"></b></span><span class="cnt">'+(S.idx+1)+'/'+total+'</span></div>';
+ var close=S.idx===0?'<button type="button" class="bk" data-back aria-label="조건 설정 닫기">×</button>':'';
+ var h='<div class="c2-q"><div class="c2-top">'+close+'<span class="c2-bar"><b style="width:'+Math.round(S.idx/total*100)+'%"></b></span><span class="cnt">'+(S.idx+1)+'/'+total+'</span></div>';
  var foot='';
  if(q.type==='choice'){var cur=q.get?q.get():a[q.key];h+='<h2>'+esc(q.title)+'</h2><div class="hint">'+esc(q.hint)+'</div><div class="c2-opts '+q.grid+'">'+q.opts.map(function(o){var v=q.map?q.map(o):o;var lab=Qlabel(q.key,o);return '<button type="button" class="c2-opt'+(cur===v?' on':'')+'" data-v="'+esc(o)+'">'+esc(lab)+'</button>';}).join('')+'</div>';}
  else if(q.type==='multi'){var arr=a[q.key]||[];h+='<h2>'+esc(q.title)+'</h2><div class="hint">'+esc(q.hint)+'</div><div class="c2-opts">'+q.opts.map(function(o){var on=arr.indexOf(o)>=0;return '<button type="button" class="c2-opt'+(on?' on':'')+'" data-m="'+esc(o)+'"><span>'+esc(o)+'</span>'+(on?'<span>✓</span>':'')+'</button>';}).join('')+'</div>';foot='<button type="button" class="c2-btn" data-next'+(arr.length?'':' disabled')+'>다음</button>';}
  else if(q.type==='opened'){var oy=a.openedYear?(a.openedYear<=2009?'2009년 이전':a.openedYear+'년'):(YEAR-3)+'년';h+='<h2>언제 개업하셨나요?</h2><div class="hint">사업자등록증에 적힌 개업연도만 골라주세요</div><div style="display:flex;gap:10px"><label class="c2-field" style="flex:3">년도'+sel('c2-oy',OPEN_YEARS,oy)+'</label></div>';foot='<button type="button" class="c2-btn" data-next>다음</button>';}
  else if(q.type==='bizName'){h+='<h2>상호명을\n알려주세요</h2><div class="hint">사업자등록증에 적힌 상호 그대로 적어주세요</div><label class="c2-field">상호명<input class="c2-in" id="c2-bn" maxlength="60" value="'+esc(a.bizName||'')+'" placeholder="예) 이로운식당"></label>';foot='<button type="button" class="c2-btn" data-next>다음</button>';}
- h+='<span class="c2-fill"></span>'+foot+'</div>';box.innerHTML=h;
+ if(S.idx>0)foot+='<button type="button" class="c2-btn" data-back>이전항목</button>';
+ h+='<span class="c2-fill"></span><div class="c2-q-actions">'+foot+'</div></div>';box.innerHTML=h;
  box.querySelector('[data-back]').onclick=function(){if(S.idx===0){S.view='home';renderHome();return;}S.idx--;renderQ();};
  [].forEach.call(box.querySelectorAll('.c2-opt[data-v]'),function(b){b.onclick=function(){var o=b.getAttribute('data-v');var v=q.map?q.map(o):o;if(q.set)q.set(v);else{if(q.key==='province'&&a.province!==v)delete a.district;a[q.key]=v;}advance();};});
  [].forEach.call(box.querySelectorAll('.c2-opt[data-m]'),function(b){b.onclick=function(){var o=b.getAttribute('data-m');var arr=(a[q.key]||[]).slice();if(o===q.none)arr=[o];else{arr=arr.filter(function(x){return x!==q.none;});arr=arr.indexOf(o)>=0?arr.filter(function(x){return x!==o;}):arr.concat([o]);}a[q.key]=arr;renderQ();};});
