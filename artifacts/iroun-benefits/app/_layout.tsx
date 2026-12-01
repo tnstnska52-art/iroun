@@ -143,7 +143,7 @@ function PortalApp() {
     <SafeAreaProvider>
       <ErrorBoundary>
         <StatusBar style="dark" />
-        <PortalView pushToken={push.token} openUrl={push.openUrl} />
+        <PortalView pushToken={push.token} pushPermission={push.permission} openUrl={push.openUrl} />
       </ErrorBoundary>
     </SafeAreaProvider>
   );

@@ -1,7 +1,7 @@
 // Contract customers use the same CRM session and records on every surface.
 // Never append app tokens, phone numbers, or customer IDs to this URL.
 export const CUSTOMER_PORTAL_URL = 'https://go.irowoon.com/package-conditions';
-export const APP_RELEASE_VERSION = '1.2.0';
+export const APP_RELEASE_VERSION = '1.2.1';
 
 export type PortalResult = 'opened' | 'closed' | 'busy';
 type BrowserResult = { type: string };
@@ -79,7 +79,7 @@ export function safeFileName(name: string): string {
 
 /** Expo 알림 주소 모양만 넘긴다(다른 값은 버린다). */
 export function validPushToken(t: string | null | undefined): string | null {
-  return typeof t === 'string' && /^ExponentPushToken\[[A-Za-z0-9_-]{10,}\]$/.test(t) ? t : null;
+  return typeof t === 'string' && /^(?:ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,180}\]$/.test(t) ? t : null;
 }
 
 /**
@@ -87,18 +87,19 @@ export function validPushToken(t: string | null | undefined): string | null {
  * 창구는 window.IROUN_APP 를 읽거나 'iroun-app' 이벤트를 받아, 로그인한 계정에 알림 주소를 연결한다.
  * 비밀값(로그인 정보·세션)은 들어 있지 않다.
  */
-export function appInfoJs(platform: string, pushToken: string | null): string {
+export type PushPermission = 'pending' | 'granted' | 'denied';
+export function appInfoJs(platform: string, pushToken: string | null, pushPermission: PushPermission = 'pending'): string {
   const info = JSON.stringify({
     app: 'iroun', bridge: 1, version: APP_RELEASE_VERSION,
-    platform: platform === 'ios' ? 'ios' : 'android', pushToken: validPushToken(pushToken),
+    platform: platform === 'ios' ? 'ios' : 'android', pushToken: pushPermission === 'denied' ? null : validPushToken(pushToken), pushPermission,
     capabilities: { refundServices: true, navigation: 1 },
   });
   return `(function(){window.IROUN_APP=${info};try{window.dispatchEvent(new CustomEvent('iroun-app',{detail:window.IROUN_APP}));}catch(e){}})(); true;`;
 }
 
 /** 인증 앱·사진첩에서 돌아와도 입력과 서류 선택을 지우지 않고 웹에 복귀만 알린다. */
-export function appResumeJs(platform: string, pushToken: string | null): string {
-  return appInfoJs(platform, pushToken) + `(function(){try{window.dispatchEvent(new CustomEvent('iroun-app-resume',{detail:window.IROUN_APP}));}catch(e){}})(); true;`;
+export function appResumeJs(platform: string, pushToken: string | null, pushPermission: PushPermission = 'pending'): string {
+  return appInfoJs(platform, pushToken, pushPermission) + `(function(){try{window.dispatchEvent(new CustomEvent('iroun-app-resume',{detail:window.IROUN_APP}));}catch(e){}})(); true;`;
 }
 
 /** 웹이 먼저 창·입력 단계를 닫는다. 이미 만료된 요청은 늦게 실행돼도 화면을 바꾸지 않는다. */

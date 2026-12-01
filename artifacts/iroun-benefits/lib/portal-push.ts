@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { staysInApp, validPushToken } from '@/lib/customer-portal';
+import { staysInApp, validPushToken, type PushPermission } from '@/lib/customer-portal';
 
 const projectId = () => Constants.expoConfig?.extra?.eas?.projectId || Constants.easConfig?.projectId || process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
 const canPush = () => Platform.OS !== 'web' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient && !!projectId();
@@ -13,7 +13,7 @@ const canPush = () => Platform.OS !== 'web' && Constants.executionEnvironment !=
  * Expo Go에서는 알림 주소를 받을 수 없어 아무것도 하지 않는다.
  */
 export function usePortalPush() {
-  const [token, setToken] = useState<string | null>(null);
+  const [registration, setRegistration] = useState<{ token: string | null; permission: PushPermission }>({ token: null, permission: 'pending' });
   const [openUrl, setOpenUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,16 +21,53 @@ export function usePortalPush() {
     const N = require('expo-notifications') as typeof import('expo-notifications');
     let alive = true;
     N.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
-    (async () => {
+    let requested = false;
+    let delay = 5000;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
+    let pending = false;
+    let rotated: import('expo-notifications').DevicePushToken | undefined;
+    async function register() {
+      if (!alive) return;
+      clearTimeout(retry);
+      pending = true;
+      if (running) return;
+      running = true;
       try {
-        if (Platform.OS === 'android') await N.setNotificationChannelAsync('default', { name: '회사 안내', importance: N.AndroidImportance.HIGH });
-        let p = await N.getPermissionsAsync();
-        if (!p.granted && p.canAskAgain) p = await N.requestPermissionsAsync();
-        if (!p.granted) return;
-        const t = validPushToken((await N.getExpoPushTokenAsync({ projectId: projectId() })).data);
-        if (alive && t) setToken(t);
-      } catch { /* 알림 없이도 창구는 그대로 쓴다 */ }
-    })();
+        while (alive && pending) {
+          pending = false;
+          const devicePushToken = rotated;
+          try {
+            if (Platform.OS === 'android') await N.setNotificationChannelAsync('default', { name: '회사 안내', importance: N.AndroidImportance.HIGH });
+            let permission = await N.getPermissionsAsync();
+            if (!permission.granted && permission.canAskAgain && !requested) {
+              requested = true;
+              permission = await N.requestPermissionsAsync();
+            }
+            if (!alive) break;
+            if (!permission.granted) {
+              setRegistration({ token: null, permission: permission.status === 'denied' ? 'denied' : 'pending' });
+              continue;
+            }
+            const result = await N.getExpoPushTokenAsync({ projectId: projectId(), devicePushToken });
+            const token = validPushToken(result.data);
+            if (!token) throw new Error('Push address unavailable');
+            if (alive) setRegistration({ token, permission: 'granted' });
+            if (devicePushToken === rotated) rotated = undefined;
+            delay = 5000;
+          } catch {
+            if (alive && AppState.currentState !== 'background') {
+              clearTimeout(retry);
+              retry = setTimeout(() => void register(), delay);
+              delay = Math.min(delay * 2, 60000);
+            }
+          }
+        }
+      } finally { running = false; }
+    }
+    void register();
+    const resume = AppState.addEventListener('change', state => { if (state === 'active') void register(); });
+    const rotation = N.addPushTokenListener(value => { rotated = value; void register(); });
     const seen = new Set<string>();
     const handle = (r: import('expo-notifications').NotificationResponse) => {
       const id = r.notification.request.identifier;
@@ -41,8 +78,8 @@ export function usePortalPush() {
     };
     const sub = N.addNotificationResponseReceivedListener(handle);
     void N.getLastNotificationResponseAsync().then((r) => { if (alive && r) { handle(r); void N.clearLastNotificationResponseAsync(); } }).catch(() => undefined);
-    return () => { alive = false; sub.remove(); };
+    return () => { alive = false; clearTimeout(retry); resume.remove(); rotation.remove(); sub.remove(); };
   }, []);
 
-  return { token, openUrl };
+  return { ...registration, openUrl };
 }

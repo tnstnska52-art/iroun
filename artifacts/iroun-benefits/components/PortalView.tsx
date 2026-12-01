@@ -6,7 +6,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Btn, Card, Notice, T } from '@/components/ui';
 import { useColors } from '@/hooks/useColors';
-import { APP_RELEASE_VERSION, CUSTOMER_PORTAL_URL, DOWNLOAD_BRIDGE_JS, appBackJs, appInfoJs, appResumeJs, canOpenExternalUrl, openPortalExternalUrl, safeFileName, staysInApp } from '@/lib/customer-portal';
+import { type PushPermission, APP_RELEASE_VERSION, CUSTOMER_PORTAL_URL, DOWNLOAD_BRIDGE_JS, appBackJs, appInfoJs, appResumeJs, canOpenExternalUrl, openPortalExternalUrl, safeFileName, staysInApp } from '@/lib/customer-portal';
 import { createPortalBackController } from '@/lib/portal-back';
 
 /**
@@ -18,7 +18,7 @@ import { createPortalBackController } from '@/lib/portal-back';
  * - openUrl: 알림을 눌렀을 때처럼 창구 안의 특정 주소로 옮길 때(회사 창구 주소만 허용).
  * - pushToken: 이 휴대폰의 알림 주소. 창구가 로그인한 계정에 연결할 수 있게 넘겨준다.
  */
-export function PortalView({ active = true, openUrl, pushToken }: { active?: boolean; openUrl?: string | null; pushToken?: string | null }) {
+export function PortalView({ active = true, openUrl, pushToken, pushPermission = 'pending' }: { active?: boolean; openUrl?: string | null; pushToken?: string | null; pushPermission?: PushPermission }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const ref = useRef<WebView>(null);
@@ -31,8 +31,8 @@ export function PortalView({ active = true, openUrl, pushToken }: { active?: boo
   const loaded = useRef(false);
   const pendingUrl = useRef<string | null>(null);
   const pendingResume = useRef(false);
-  const latestToken = useRef(pushToken);
-  latestToken.current = pushToken;
+  const latestPush = useRef({ pushToken, pushPermission });
+  latestPush.current = { pushToken, pushPermission };
   const externalFlight = useRef({ url: '', at: 0, pending: false });
   const back = useRef<ReturnType<typeof createPortalBackController> | null>(null);
   if (!back.current) back.current = createPortalBackController({
@@ -67,8 +67,8 @@ export function PortalView({ active = true, openUrl, pushToken }: { active?: boo
 
   // 알림 주소가 생기면 창구에 알려 준다(창구는 로그인된 계정에 연결해 둔다).
   useEffect(() => {
-    if (pushToken) ref.current?.injectJavaScript(appInfoJs(Platform.OS, pushToken));
-  }, [pushToken]);
+    if (loaded.current) ref.current?.injectJavaScript(appInfoJs(Platform.OS, pushToken ?? null, pushPermission));
+  }, [pushToken, pushPermission]);
 
   // 간편인증·파일 선택 뒤에는 WebView를 다시 만들지 않는다. 웹이 필요한 상태만 재확인한다.
   useEffect(() => {
@@ -77,7 +77,7 @@ export function PortalView({ active = true, openUrl, pushToken }: { active?: boo
       const resumed = state === 'active' && (previous === 'background' || previous === 'inactive');
       previous = state;
       if (!resumed || !active) return;
-      if (loaded.current) ref.current?.injectJavaScript(appResumeJs(Platform.OS, latestToken.current ?? null));
+      if (loaded.current) ref.current?.injectJavaScript(appResumeJs(Platform.OS, latestPush.current.pushToken ?? null, latestPush.current.pushPermission));
       else pendingResume.current = true;
     });
     return () => sub.remove();
@@ -163,17 +163,18 @@ export function PortalView({ active = true, openUrl, pushToken }: { active?: boo
         onOpenWindow={(event) => openWindow(event.nativeEvent.targetUrl)}
         onNavigationStateChange={onNav}
         onMessage={onMessage}
-        injectedJavaScriptBeforeContentLoaded={DOWNLOAD_BRIDGE_JS + appInfoJs(Platform.OS, pushToken ?? null)}
-        injectedJavaScript={DOWNLOAD_BRIDGE_JS + appInfoJs(Platform.OS, pushToken ?? null)}
+        injectedJavaScriptBeforeContentLoaded={DOWNLOAD_BRIDGE_JS + appInfoJs(Platform.OS, pushToken ?? null, pushPermission)}
+        injectedJavaScript={DOWNLOAD_BRIDGE_JS + appInfoJs(Platform.OS, pushToken ?? null, pushPermission)}
         onLoadStart={() => { loaded.current = false; back.current?.cancel(); }}
         onLoadEnd={() => {
           setLoading(false);
           loaded.current = true;
+          ref.current?.injectJavaScript(appInfoJs(Platform.OS, latestPush.current.pushToken ?? null, latestPush.current.pushPermission));
           const u = pendingUrl.current; pendingUrl.current = null;
           if (u && u !== start) go(u);
           else if (pendingResume.current) {
             pendingResume.current = false;
-            ref.current?.injectJavaScript(appResumeJs(Platform.OS, latestToken.current ?? null));
+            ref.current?.injectJavaScript(appResumeJs(Platform.OS, latestPush.current.pushToken ?? null, latestPush.current.pushPermission));
           }
         }}
         onError={() => { loaded.current = false; back.current?.cancel(); setFailed(true); }}

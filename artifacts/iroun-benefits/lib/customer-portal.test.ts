@@ -97,6 +97,12 @@ test('download bridge only intercepts blob/data downloads and file names are saf
 test('app info passes only a well-formed push token and no secrets', () => {
   const ok = 'ExponentPushToken[abcDEF123_-xyz]';
   assert.equal(validPushToken(ok), ok);
+  const current = 'ExpoPushToken[abcDEF123_-xyz]';
+  assert.equal(validPushToken(current), current);
+  assert.equal(validPushToken('ExpoPushToken['+'a'.repeat(181)+']'), null);
+  assert.match(appInfoJs('android', current, 'granted'), /"pushPermission":"granted"/);
+  assert.match(appInfoJs('ios', ok, 'denied'), /"pushToken":null,"pushPermission":"denied"/);
+  assert.match(appInfoJs('ios', null), /"pushPermission":"pending"/);
   assert.equal(validPushToken('ExponentPushToken[");alert(1)//]'), null);
   assert.equal(validPushToken(''), null);
   const js = appInfoJs('ios', ok);
