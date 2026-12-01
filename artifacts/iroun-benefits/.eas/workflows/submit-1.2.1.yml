@@ -1,0 +1,21 @@
+name: Submit Iroun Benefits 1.2.1 to both stores
+
+defaults:
+  tools:
+    node: '22.22.0'
+    pnpm: '10.28.0'
+
+jobs:
+  submit_ios:
+    name: Upload iOS 1.2.1 build 7 to App Store Connect
+    type: submit
+    params:
+      build_id: 2200a1dc-b178-4d2c-8eb9-a044ce3630ae
+      profile: production
+
+  submit_android:
+    name: Submit Android 1.2.1 code 11 to Google Play production
+    type: submit
+    params:
+      build_id: c26db1da-ccfa-4b60-baa3-af52bbb5ce87
+      profile: play-production
