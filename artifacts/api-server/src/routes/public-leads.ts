@@ -3,6 +3,7 @@ import { pool } from "@workspace/db";
 import { checkLeadInput, checkLeadStatus, enqueueCheckLead } from "../lib/check-leads";
 import { checkList, type CheckPart } from "../lib/check-benefits";
 import { isWelfare, publicBenefit, type Benefit } from "../lib/benefit-domain";
+import { readContractCatalog } from "../lib/official-feed";
 import { trustedCatalogRequest } from "../lib/catalog-auth";
 
 // 홈페이지 지원금 무료 조회에서 고객이 '무료로 전체 보기'를 누르면 받는 창구. 로그인 없이 받으므로
@@ -31,8 +32,16 @@ router.get("/public/feed-health", async (_req, res) => {
   const pick = ["status", "reason", "lastAttempt", "lastSuccess", "lastSuccessDay", "calls", "services", "business", "welfare", "created", "updated", "unchanged", "excluded", "invalid", "staged",
     "welfareCreated", "welfareUpdated", "welfareUnchanged", "welfareInvalid", "nextPage", "detailCount", "conditionCount", "listFields", "detailFields", "firstError"];
   const rows = (await pool.query("SELECT to_regclass('iroun_public_feed_state') AS t")).rows[0]?.t
-    ? (await pool.query("SELECT source,data FROM iroun_public_feed_state ORDER BY source")).rows : [];
+    ? (await pool.query("SELECT source,data FROM iroun_public_feed_state WHERE source <> 'bizinfo:contract-catalog' ORDER BY source")).rows : [];
   res.set("Cache-Control", "no-store").json(rows.map((r) => ({ source: r.source, ...Object.fromEntries(pick.filter((k) => r.data?.[k] !== undefined).map((k) => [k, typeof r.data[k] === "string" ? String(r.data[k]).replace(/serviceKey=[^&\s]+/g, "serviceKey=***").slice(0, 300) : r.data[k]])) })));
+});
+router.get("/public/contract-bizinfo", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  if (!trustedCatalogRequest({ timestamp: req.get("X-Timestamp") ?? "", signature: req.get("X-Signature") ?? "", method: req.method, path: req.originalUrl, origin: req.get("Origin") })) {
+    res.status(401).json({ error: "공고 조회 인증에 실패했습니다." });
+    return;
+  }
+  res.json(await readContractCatalog());
 });
 // 홈페이지 지원금 확인 화면용 가벼운 공고 목록(gzip·5분 캐시). part=open(지금 신청 가능)|past(마감, 작년·올해)
 const loadPublic = async () => (await pool.query("SELECT data FROM iroun_benefits ORDER BY updated_at DESC")).rows.map((r) => r.data as Benefit).filter(publicBenefit).filter((b) => !isWelfare(b)) as unknown as Record<string, unknown>[];

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { benefitSchema,excludedCategory,type Benefit } from "./benefit-domain";
 import {storedFeedState,storeFeedState,reserveFeedCall} from "./public-feeds";
 import { refreshOfficialCheck,sameSnapshot,stableRecord,stageOfficialNotice } from "./official-ingestion";
+import { captureContractPage, captureFullCatalog, contractCatalogResponse, contractBizinfoStateKey, bizinfoPageSize, providerRows, readBoundedCatalogJson, shouldReadFullCatalog, type ContractCatalogState } from "./contract-bizinfo";
 import { applyExtraction,autoPublishable,extractNotice } from "./notice-extract";
 
 export const BIZINFO_DOCUMENTATION="https://www.bizinfo.go.kr/apiDetail.do?id=bizinfoApi";
@@ -96,30 +97,77 @@ export async function runBizinfoFeed(fetcher:typeof fetch=fetch,testMode=false){
   }
   const lock=await pool.connect();
   let acquired=false;
+  let contractState: ContractCatalogState | undefined;
+  let completeRead=false;
   try{
     acquired=(await lock.query("SELECT pg_try_advisory_lock(83417) AS acquired")).rows[0]?.acquired===true;
     if(!acquired) return {blocked:false,busy:true,staged:0,unchanged:0};
     let staged=0,unchanged=0,excluded=0,pagesFetched=0,lastPageLength=0;
     let created=0,updated=0,published=0;
-    const pageStart=Math.max(1,Number(feedState.nextPage)||1);
+    // Older workers may have left a cursor halfway through a filtered run.
+    // Start at page one until the new raw collector has its own matching prefix.
+    if(!testMode) contractState=await storedFeedState(contractBizinfoStateKey) as ContractCatalogState;
+    const savedPage=Math.max(1,Number(feedState.nextPage)||1);
+    let pageStart=testMode || contractState?.progress?.nextPage===savedPage ? savedPage : 1;
     const dailyValue=Number(process.env.IROUN_BIZINFO_DAILY_LIMIT);
     // 기업마당은 별도 일일 호출 한도를 공지하지 않는다. 시간당 최대 10쪽 × 24회 = 240회가 기본 상한.
     const dailyLimit=Number.isInteger(dailyValue)&&dailyValue>0?Math.min(dailyValue,1000):240;
-    // This deliberately bounded page window is not a nationwide-completeness claim.
+    let calls=0;
+    const readPage=async(page?:number)=>{
+      if(!await reserveFeedCall(stateKey,dailyLimit)) throw new Error("오늘 승인된 기업마당 호출 한도에 도달했습니다.");
+      calls++;
+      const url=new URL("https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do");
+      url.search=new URLSearchParams({crtfcKey:process.env.BIZINFO_API_KEY!.trim(),dataType:"json",searchCnt:"0"}).toString();
+      if(page!==undefined){
+        url.searchParams.set("pageUnit",String(bizinfoPageSize));
+        url.searchParams.set("pageIndex",String(page));
+      }
+      const response=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error"});
+      return readBoundedCatalogJson(response);
+    };
+    let bulkRows: unknown[] | undefined;
+    let firstPage: unknown;
+    if(contractState && shouldReadFullCatalog(contractState,config.intervalMinutes,Date.now())){
+      try{
+        // The official API documents searchCnt=0 without paging as the full active result set.
+        const body=await readPage();
+        const checkedAt=new Date().toISOString();
+        if(captureFullCatalog(contractState,body,checkedAt)){
+          completeRead=true;
+          bulkRows=providerRows(body);
+          pageStart=(savedPage-1)*bizinfoPageSize<bulkRows.length?savedPage:1;
+          await saveContractCatalog(contractState);
+        }else if(pageStart===1 && providerRows(body).length===bizinfoPageSize){
+          firstPage=body;
+        }
+      }catch{
+        // Includes a provider that caps or refuses the documented full-list option.
+      }
+      if(!completeRead) contractState.fullAttemptFailedAt=new Date().toISOString();
+    }
+    let nextPage=pageStart;
+    // The public-benefit staging path still processes only the original approved window.
     for(let offset=0;offset<config.maxPages;offset++){
       const pageIndex=pageStart+offset;
-      if(!await reserveFeedCall(stateKey,dailyLimit)) throw new Error("오늘 승인된 기업마당 호출 한도에 도달했습니다.");
-      const url=new URL("https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do");
-      url.search=new URLSearchParams({
-        crtfcKey:process.env.BIZINFO_API_KEY!.trim(),dataType:"json",searchCnt:"100",pageUnit:"100",pageIndex:String(pageIndex),
-      }).toString();
-      const response=await fetcher(url,{signal:AbortSignal.timeout(20000)});
-      if(!response.ok) throw new Error("공식 제공자 응답 실패");
-      const body=await response.json() as {jsonArray?:unknown[];item?:unknown[]};
-      const rows=body.jsonArray??body.item;
-      if(!Array.isArray(rows)) throw new Error("공식 JSON 응답 형식 확인 필요");
+      let rows:unknown[];
+      if(bulkRows){
+        const start=(pageIndex-1)*bizinfoPageSize;
+        rows=bulkRows.slice(start,start+bizinfoPageSize);
+        nextPage=start+rows.length<bulkRows.length?pageIndex+1:1;
+      }else{
+        if(firstPage===undefined && calls>=config.maxPages){
+          if(!pagesFetched) throw new Error("다음 수집 주기에 페이지 조회를 이어갑니다.");
+          break;
+        }
+        const body=firstPage ?? await readPage(pageIndex);
+        firstPage=undefined;
+        rows=providerRows(body);
+        nextPage=contractState ? captureContractPage(contractState,pageIndex,body,new Date().toISOString())
+          : rows.length>=bizinfoPageSize?pageIndex+1:1;
+        if(contractState && !contractState.snapshot) await saveContractCatalog(contractState);
+      }
       pagesFetched++;lastPageLength=rows.length;
-      for(const raw of rows.slice(0,100)){
+      for(const raw of rows.slice(0,bizinfoPageSize)){
         const parsed=parseBizinfoRecord(raw,feedState.lastAttempt,testMode);
         if(excludedCategory(parsed)){excluded++;continue;}
         const structured=structureBizinfo(parsed,raw);
@@ -140,10 +188,11 @@ export async function runBizinfoFeed(fetcher:typeof fetch=fetch,testMode=false){
         staged++;
         feedState.staged=staged;
       }
-      if(rows.length<100) break;
+      feedState.nextPage=nextPage;
+      if(nextPage===1) break;
     }
-    const limited=pagesFetched===config.maxPages&&lastPageLength>=100;
-    feedState.nextPage=lastPageLength>=100?pageStart+pagesFetched:1;
+    const limited=pagesFetched===config.maxPages&&lastPageLength>=bizinfoPageSize&&nextPage!==1;
+    if(contractState) await saveContractCatalog(contractState);
     Object.assign(feedState,{
       status:"검토대기",lastSuccess:new Date().toISOString(),staged,unchanged,pagesFetched,limited,excluded,created,updated,
       reason:limited
@@ -153,6 +202,10 @@ export async function runBizinfoFeed(fetcher:typeof fetch=fetch,testMode=false){
     await storeFeedState(stateKey,feedState);
     return {blocked:false,staged,unchanged,excluded,pagesFetched,limited,nationwideComplete:false,automaticallyPublished:published>0,published};
   }catch{
+    if(contractState && !completeRead){
+      contractState.failedAt=new Date().toISOString();
+      await saveContractCatalog(contractState);
+    }
     feedState.status="확인 필요";feedState.reason="공식 API 호출 또는 응답 처리 실패. 자동수집 완료가 아닙니다.";
     await storeFeedState(stateKey,feedState);
     throw Object.assign(new Error(feedState.reason),{status:503});
@@ -178,4 +231,23 @@ export async function bizinfoStatus(){
     coverage:"한 번에 최대 100건씩 승인된 페이지 한도까지 확인. 원문·첨부 자격은 운영자 추가 검토 필요. 전국 수집 완료 아님.",
     reason:config.ready?saved.reason??"공식 수집·검토 필요":config.reason,
   };
+}
+
+// The scheduler is the only provider caller. Concurrent contractor reads share
+// one short-lived DB read and never consume another official API quota slot.
+let memo: { until: number; value: Promise<ContractCatalogState> } | undefined;
+async function saveContractCatalog(state: ContractCatalogState) {
+  await storeFeedState(contractBizinfoStateKey,state);
+  memo=undefined;
+}
+export async function readContractCatalog() {
+  const config=bizinfoFeedConfiguration();
+  const now=Date.now();
+  if(!config.ready) return {rows:[],complete:false,checkedAt:new Date(now).toISOString()};
+  if(!memo || memo.until<=now){
+    const value=storedFeedState(contractBizinfoStateKey) as Promise<ContractCatalogState>;
+    memo={until:now+30000,value};
+    void value.catch(()=>{ if(memo?.value===value) memo=undefined; });
+  }
+  return contractCatalogResponse(await memo.value,now,config.intervalMinutes,config.maxPages);
 }
