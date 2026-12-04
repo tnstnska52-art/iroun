@@ -90,13 +90,17 @@ export async function backfillAiNoticeInputs(): Promise<number> {
   let inserted = 0;
   let afterId = "";
   for (;;) {
+    const { rows: page } = await pool.query<{ id: string }>(`
+      SELECT id FROM iroun_benefits WHERE id > $1 ORDER BY id LIMIT 200`, [afterId]);
+    if (!page.length) return inserted;
+    afterId = page[page.length - 1]!.id;
+
     const { rows } = await pool.query(`
       WITH missing AS MATERIALIZED (
         SELECT b.id, b.data, b.updated_at, b.data #>> '{extraction,ai,model}' IS NOT NULL AS has_ai
         FROM iroun_benefits b
         LEFT JOIN iroun_ai_notice_inputs n ON n.benefit_id = b.id
-        WHERE ${eligible} AND n.benefit_id IS NULL AND b.id > $2
-        ORDER BY b.id LIMIT 200
+        WHERE b.id = ANY($2::text[]) AND ${eligible} AND n.benefit_id IS NULL
       )
       SELECT m.id, m.has_ai, s.proposal, CASE WHEN NOT m.has_ai THEN m.data END AS unprocessed,
              f.created_at AS first_seen_at, coalesce(s.created_at, m.updated_at) AS observed_at
@@ -113,9 +117,7 @@ export async function backfillAiNoticeInputs(): Promise<number> {
         WHERE a.subject = m.id AND a.actor LIKE 'official-%' AND jsonb_typeof(a.data->'proposed') = 'object'
           AND a.action LIKE '공식 자료 신규 %'
       ) f ON true
-      ORDER BY m.id`, [sources, afterId]);
-    if (!rows.length) return inserted;
-    afterId = rows[rows.length - 1]!.id;
+      ORDER BY m.id`, [sources, page.map(({ id }) => id)]);
 
     const values: { benefit_id: string; input_text: string; input_hash: string; processed_hash: string | null;
       first_seen_at: Date | null; observed_at: Date }[] = [];
