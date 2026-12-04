@@ -1,6 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { startServiceScheduler } from "./lib/service-scheduler";
+import { runScheduledAiStructuring, startServiceScheduler } from "./lib/service-scheduler";
 import { runMigrations } from "./lib/migrate";
 import { seedOfficial } from "./lib/official-seed";
 import { seedStanding } from "./lib/standing-programs";
@@ -46,6 +46,8 @@ const server=app.listen(port, (err) => {
   void ensureAiNoticeInputIndex().then(backfillAiNoticeInputs).then(async (backfilled) => {
     const eligible = await getAiCandidateCounts();
     logger.info({ backfilled, total: eligible.new + eligible.unprocessed + eligible.changed, eligible }, "AI 공고 정리 대기 집계");
+    const requestId = process.env.IROUN_AI_RUN_ONCE_ID?.trim();
+    if (requestId) await runScheduledAiStructuring(requestId).catch(() => logger.warn("AI 공고 정리 1회 실행 실패"));
   }).catch(() => logger.warn("AI 공고 원문 지문 준비 실패"));
   for(const signal of ["SIGTERM","SIGINT"] as const)process.once(signal,()=>{
     logger.info({signal},"Development server shutdown requested");

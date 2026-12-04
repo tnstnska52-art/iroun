@@ -13,7 +13,7 @@ import { audit } from "./benefit-store";
 import { benefitSchema, excludedCategory, publicBenefit, type Benefit } from "./benefit-domain";
 import { logger } from "./logger";
 import { getAiCandidateCounts, getAiCandidates, getAiDailyUsage, markAiProcessed, reserveAiDailyCall, type AiCandidate } from "./ai-notice-input";
-import { storedFeedState, storeFeedState } from "./public-feeds";
+import { claimFeedState, storedFeedState, storeFeedState } from "./public-feeds";
 
 type Rule = Benefit["rules"][number];
 
@@ -316,17 +316,26 @@ function stopAiRound(reason: StopReason, message: string) {
 }
 
 /** 회차와 일일 요청 수를 제한하고, 첫 API 오류에서 그 회차를 끝낸다. */
-export async function runAiStructuring(fetcher: typeof fetch = fetch): Promise<typeof aiJob & { skipped?: boolean }> {
+export async function runAiStructuring(fetcher: typeof fetch = fetch, requestId?: string): Promise<typeof aiJob & { skipped?: boolean }> {
   if (!aiReady() || aiJob.running) return { ...aiJob, skipped: true };
+  if (requestId !== undefined && !/^[a-zA-Z0-9-]{12,64}$/.test(requestId)) {
+    logger.warn("AI 공고 정리 1회 실행 요청 ID 형식 확인 필요");
+    return { ...aiJob, skipped: true };
+  }
   const { maxPerRun, maxPerDay } = aiLimits();
   aiJob.running = true;
   const client = await pool.connect().catch(() => null);
   let acquired = false;
+  let started = false;
   let releaseError: Error | undefined;
   try {
     if (!client) throw new Error("database unavailable");
     acquired = (await client.query("SELECT pg_try_advisory_lock($1) AS locked", [AI_RUN_LOCK])).rows[0]?.locked === true;
     if (!acquired) return { ...aiJob, skipped: true, running: false };
+    if (requestId && !await claimFeedState(`${AI_STATE_KEY}:request:${requestId}`, { claimedAt: new Date().toISOString() })) {
+      return { ...aiJob, skipped: true, running: false };
+    }
+    started = true;
     Object.assign(aiJob, {
       total: 0, done: 0, failed: 0, published: 0, hidden: 0,
       startedAt: new Date().toISOString(), finishedAt: "", lastError: "", model: MODEL,
@@ -366,17 +375,18 @@ export async function runAiStructuring(fetcher: typeof fetch = fetch): Promise<t
     }
   } catch {
     stopAiRound("error", "AI 공고 정리 중 저장소 오류가 발생해 이번 회차를 종료했습니다.");
+    if (!started) logger.warn({ requestId }, "AI 공고 정리 시작 확인 실패");
   } finally {
-    aiJob.finishedAt = acquired ? new Date().toISOString() : aiJob.finishedAt;
-    if (acquired) {
+    if (started) {
+      aiJob.finishedAt = new Date().toISOString();
       const completed = { ...aiJob, running: false };
-      logger.info({ ...completed, maxPerRun, maxPerDay }, "AI 공고 정리 회차 종료");
-      await storeFeedState(AI_STATE_KEY, completed).catch(() => logger.warn("AI 공고 정리 상태 기록 실패"));
+      logger.info({ ...completed, maxPerRun, maxPerDay, requestId }, "AI 공고 정리 회차 종료");
+      await storeFeedState(AI_STATE_KEY, { ...completed, requestId }).catch(() => logger.warn("AI 공고 정리 상태 기록 실패"));
+    }
+    if (acquired) {
       await client?.query("SELECT pg_advisory_unlock($1)", [AI_RUN_LOCK]).catch(() => {
         releaseError = new Error("AI advisory lock release failed");
       });
-    } else if (aiJob.stopReason === "error") {
-      logger.warn("AI 공고 정리 실행 잠금 확인 실패");
     }
     client?.release(releaseError);
     aiJob.running = false;

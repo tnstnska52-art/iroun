@@ -42,6 +42,14 @@ export async function purgeExpired(client:Pick<typeof pool,"query">=pool){
   }
   return removed;
 }
+
+export async function runScheduledAiStructuring(requestId?: string) {
+  const result = requestId ? await runAiStructuring(undefined, requestId) : await runAiStructuring();
+  if (!result.skipped && Object.values(result.processed).some(count => count > 0)) {
+    await hideDuplicates().catch(() => logger.warn("중복 공고 정리 실패"));
+  }
+}
+
 /** Opt-in only. No key/flag means no provider call and no success log. */
 export function startServiceScheduler(){
   const timers:ReturnType<typeof setInterval>[]=[];
@@ -65,13 +73,9 @@ export function startServiceScheduler(){
   const aiEnabled=aiReady();
   logger.info({intervalMinutes:AI_INTERVAL_MINUTES},aiEnabled?"AI 공고 정리 활성":"AI 공고 정리 중지");
   if(aiEnabled){
-    // 서버 시작 시에는 실행하지 않고 첫 주기가 지난 뒤에 실행한다.
+    // 일반 주기는 첫 간격이 지난 뒤 실행한다.
     timers.push(setInterval(()=>{
-      void runAiStructuring().then(async result=>{
-        if(!("skipped" in result)&&Object.values(result.processed).some(count=>count>0)){
-          await hideDuplicates().catch(()=>logger.warn("중복 공고 정리 실패"));
-        }
-      }).catch(()=>logger.warn("AI 공고 정리 실패"));
+      void runScheduledAiStructuring().catch(()=>logger.warn("AI 공고 정리 실패"));
     },AI_INTERVAL_MINUTES*60000));
   }
   if(process.env.IROUN_PUSH_SEND_ENABLED==="true"){

@@ -24,6 +24,14 @@ export async function storeFeedState(source:string,data:unknown){
   await tables();
   await pool.query("INSERT INTO iroun_public_feed_state(source,data) VALUES($1,$2) ON CONFLICT(source) DO UPDATE SET data=EXCLUDED.data",[source,JSON.stringify(data)]);
 }
+export async function claimFeedState(source: string, data: unknown): Promise<boolean> {
+  await tables();
+  const claimed = await pool.query(
+    "INSERT INTO iroun_public_feed_state(source,data) VALUES($1,$2) ON CONFLICT(source) DO NOTHING RETURNING source",
+    [source, JSON.stringify(data)],
+  );
+  return claimed.rowCount === 1;
+}
 export async function reserveFeedCall(source:string,limit:number){
   await tables();
   return !!(await pool.query(`INSERT INTO iroun_public_feed_quota(source,day,calls) VALUES($1,(now() AT TIME ZONE 'Asia/Seoul')::date,1)

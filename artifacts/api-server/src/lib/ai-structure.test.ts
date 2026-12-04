@@ -4,14 +4,16 @@ import { matchBenefit, type Benefit } from "./benefit-domain";
 
 const mocks = vi.hoisted(() => ({
   candidates: vi.fn(), counts: vi.fn(), daily: vi.fn(), reserve: vi.fn(), processed: vi.fn(),
-  status: vi.fn(), query: vi.fn(), release: vi.fn(),
+  claim: vi.fn(), status: vi.fn(), query: vi.fn(), release: vi.fn(),
 }));
 vi.mock("@workspace/db", () => ({ pool: { connect: async () => ({ query: mocks.query, release: mocks.release }) } }));
 vi.mock("./ai-notice-input", () => ({
   getAiCandidates: mocks.candidates, getAiCandidateCounts: mocks.counts,
   getAiDailyUsage: mocks.daily, reserveAiDailyCall: mocks.reserve, markAiProcessed: mocks.processed,
 }));
-vi.mock("./public-feeds", () => ({ storedFeedState: async () => ({}), storeFeedState: mocks.status }));
+vi.mock("./public-feeds", () => ({
+  claimFeedState: mocks.claim, storedFeedState: async () => ({}), storeFeedState: mocks.status,
+}));
 vi.mock("./logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 const base: Benefit = {
@@ -83,6 +85,20 @@ describe("AI 공고 정리 회차 제한", () => {
     expect(await runAiStructuring(fetcher)).toMatchObject({ stopReason: "daily_limit", done: 1 });
     expect(await runAiStructuring(fetcher)).toMatchObject({ stopReason: "daily_limit", done: 0 });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("같은 1회 실행 요청은 재시작이나 배포 중복으로 다시 호출하거나 회차 결과를 덮어쓰지 않음", async () => {
+    configure(199);
+    const requestId = "notice-run-20261204";
+    const fetcher = vi.fn(async () => success());
+    mocks.claim.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await runAiStructuring(fetcher, requestId)).toMatchObject({ done: 1, stopReason: "daily_limit" });
+    expect(await runAiStructuring(fetcher, requestId)).toMatchObject({ skipped: true });
+    expect(mocks.claim).toHaveBeenNthCalledWith(1, `ai-structuring:request:${requestId}`, { claimedAt: expect.any(String) });
+    expect(mocks.status).toHaveBeenCalledTimes(1);
+    expect(mocks.status).toHaveBeenCalledWith("ai-structuring", expect.objectContaining({ requestId, done: 1 }));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(mocks.release).toHaveBeenCalledTimes(2);
   });
 
   it.each([400, 429, 529])("API 오류 %i에서 재시도나 다른 공고 호출 없이 종료", async (status) => {
