@@ -21,7 +21,11 @@ type Rule = Benefit["rules"][number];
 export const AI_INDUSTRIES = ["음식점", "도소매", "서비스", "제조", "건설", "운수", "숙박", "교육", "보건·복지", "정보통신", "농림어업", "기타"] as const;
 const PROVINCE_KEYS = ["전국", "서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"];
 export const AI_VERSION = 4;
-const MODEL = "claude-haiku-4-5";
+// Haiku 5.5: 100만 토큰당 입력 $0.10 / 출력 $0.50 (Haiku 4.5는 $1 / $5).
+// 이 모델은 temperature·top_p·top_k를 받지 않고, 같은 글도 토큰 수가 더 많이 잡힌다.
+// https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide
+const MODEL = "claude-haiku-5-5";
+const MAX_OUTPUT_TOKENS = 2000;
 export const AI_INTERVAL_MINUTES = 60;
 
 export interface AiResult {
@@ -116,7 +120,8 @@ async function callClaude(input: string, fetcher: typeof fetch, tokens: Tokens):
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
-      model: MODEL, max_tokens: 1200, temperature: 0, system: SYSTEM,
+      // 생각 토큰도 출력 요금으로 청구되므로 끈다. 지정 도구 호출은 그대로 강제한다.
+      model: MODEL, max_tokens: MAX_OUTPUT_TOKENS, thinking: { type: "disabled" }, system: SYSTEM,
       tools: [TOOL], tool_choice: { type: "tool", name: TOOL.name },
       messages: [{ role: "user", content: input }],
     }),
@@ -129,11 +134,14 @@ async function callClaude(input: string, fetcher: typeof fetch, tokens: Tokens):
   const data = await res.json() as {
     content?: { type: string; name?: string; input?: unknown }[];
     usage?: Record<string, unknown>;
+    stop_reason?: string;
   };
   tokens.input += tokenCount(data.usage?.input_tokens);
   tokens.output += tokenCount(data.usage?.output_tokens);
   tokens.cacheCreationInput += tokenCount(data.usage?.cache_creation_input_tokens);
   tokens.cacheReadInput += tokenCount(data.usage?.cache_read_input_tokens);
+  // 출력이 한도에서 잘리면 조건표가 반쪽만 들어오므로 저장하지 않는다.
+  if (data.stop_reason === "max_tokens") throw new Error("Claude API 응답 형식 오류");
   const result = data.content?.find((c) => c.type === "tool_use" && c.name === TOOL.name)?.input as AiResult | undefined;
   if (!result || typeof result.is_business_support !== "boolean" || typeof result.is_loan_or_guarantee !== "boolean"
     || typeof result.summary !== "string" || !Array.isArray(result.unclear)) throw new Error("Claude API 응답 형식 오류");
