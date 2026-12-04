@@ -20,6 +20,33 @@ const candidateFrom = `FROM iroun_ai_notice_inputs n JOIN iroun_benefits b ON b.
 const collectedToday = `(n.first_seen_at AT TIME ZONE 'Asia/Seoul')::date = (now() AT TIME ZONE 'Asia/Seoul')::date`;
 const candidateKind = `CASE WHEN n.processed_hash IS NOT NULL THEN 'changed'
   WHEN ${collectedToday} THEN 'new' ELSE 'unprocessed' END`;
+const auditIndexLock = 727008;
+
+/** Prepare the lookup index outside migrations so PostgreSQL keeps accepting audit writes. */
+export async function ensureAiNoticeInputIndex(): Promise<void> {
+  const client = await pool.connect();
+  let locked = false;
+  let releaseError: Error | undefined;
+  try {
+    await client.query("SELECT pg_advisory_lock($1)", [auditIndexLock]);
+    locked = true;
+    const { rows } = await client.query(`
+      SELECT indisvalid FROM pg_index
+      WHERE indexrelid = to_regclass('public.iroun_audit_official_ai_source_idx')`);
+    if (rows[0]?.indisvalid) return;
+    if (rows.length) await client.query("DROP INDEX CONCURRENTLY IF EXISTS public.iroun_audit_official_ai_source_idx");
+    await client.query(`
+      CREATE INDEX CONCURRENTLY IF NOT EXISTS iroun_audit_official_ai_source_idx
+      ON iroun_audit(subject, id DESC) WHERE actor LIKE 'official-%'`);
+  } finally {
+    if (locked) {
+      await client.query("SELECT pg_advisory_unlock($1)", [auditIndexLock]).catch(() => {
+        releaseError = new Error("AI notice audit index lock release failed");
+      });
+    }
+    client.release(releaseError);
+  }
+}
 
 // The hash covers exactly the UTF-8 user message sent to Claude.
 export function aiNoticeInput(notice: SourceNotice): string {

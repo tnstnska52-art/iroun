@@ -11,6 +11,3 @@ CREATE TABLE IF NOT EXISTS iroun_ai_notice_daily_usage (
   day date PRIMARY KEY,
   calls integer NOT NULL CHECK (calls > 0)
 );
-
-CREATE INDEX IF NOT EXISTS iroun_audit_official_ai_source_idx ON iroun_audit(subject, id DESC)
-  WHERE actor LIKE 'official-%' AND jsonb_typeof(data->'proposed') = 'object';
