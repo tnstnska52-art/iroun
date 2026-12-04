@@ -1,7 +1,7 @@
 /**
  * AI 공고 정리: 공고 원문(기업마당 상세 페이지 등)을 읽어 고객 조건 비교에 쓰는 항목을 뽑는다.
  *
- * - ANTHROPIC_API_KEY 가 있을 때만 동작한다. 없으면 아무 호출도 하지 않는다.
+ * - IROUN_AI_STRUCTURING_ENABLED=true와 ANTHROPIC_API_KEY가 모두 설정됐을 때만 호출한다.
  * - 원문에 적힌 내용만 쓰게 지시하고, 못 찾은 항목은 비워 둔다(추정 금지).
  * - 뽑은 결과로 지역·조건(rules)·금액·기간·서류를 채운다.
  * - IROUN_AI_AUTO_PUBLISH 가 "false" 가 아니면: 사업자 지원사업이고 대출·보증이 아니며
@@ -101,7 +101,8 @@ function candidateModels() {
   return workingModel ? [workingModel, ...list.filter((m) => m !== workingModel)] : [...new Set(list)];
 }
 
-export const aiReady = () => !!process.env.ANTHROPIC_API_KEY?.trim();
+export const aiReady = (env: NodeJS.ProcessEnv = process.env) =>
+  env.IROUN_AI_STRUCTURING_ENABLED === "true" && !!env.ANTHROPIC_API_KEY?.trim();
 
 async function callClaude(title: string, agency: string, text: string, fetcher: typeof fetch = fetch): Promise<{ result: AiResult; model: string }> {
   const key = process.env.ANTHROPIC_API_KEY!.trim();

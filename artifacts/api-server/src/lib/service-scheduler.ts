@@ -58,8 +58,9 @@ export function startServiceScheduler(){
     }
   }
   const feedConfig=bizinfoFeedConfiguration();
+  logger.info({intervalMinutes:feedConfig.ready?feedConfig.intervalMinutes:null},aiReady()?"AI 공고 정리 활성":"AI 공고 정리 중지");
   if(feedConfig.ready){
-    // 수집이 끝나면 새 공고를 AI 로 정리한다(키가 있을 때만).
+    // 수집이 끝나면 설정에 따라 AI 공고 정리를 실행한다.
     const run=()=>{void collectAll().catch(()=>logger.warn("공고 수집·정리 실패"));};
     run();
     timers.push(setInterval(run,feedConfig.intervalMinutes*60000));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAi, aiReviewStatus, type AiResult } from "./ai-structure";
+import { aiReady, applyAi, aiReviewStatus, type AiResult } from "./ai-structure";
 import { matchBenefit, type Benefit } from "./benefit-domain";
 
 const base: Benefit = {
@@ -15,6 +15,16 @@ const ai: AiResult = {
 };
 const now = new Date("2026-10-19T03:00:00Z");
 const profile = (biz: Record<string, unknown>) => ({ personal: {}, businesses: [{ id: "w", ...biz }], step: 0 }) as never;
+
+describe("AI 공고 정리 실행 설정", () => {
+  it("자동·수동 호출 모두 명시적으로 켜고 키가 있을 때만 준비된다", () => {
+    const key = { ANTHROPIC_API_KEY: "test-key" };
+    expect(aiReady(key)).toBe(false);
+    expect(aiReady({ ...key, IROUN_AI_STRUCTURING_ENABLED: "false" })).toBe(false);
+    expect(aiReady({ ...key, IROUN_AI_STRUCTURING_ENABLED: "true" })).toBe(true);
+    expect(aiReady({ IROUN_AI_STRUCTURING_ENABLED: "true", ANTHROPIC_API_KEY: " " })).toBe(false);
+  });
+});
 
 describe("AI 공고 정리 반영", () => {
   const b = applyAi(base, ai, "claude-haiku-5-5", now);

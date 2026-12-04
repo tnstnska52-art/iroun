@@ -285,7 +285,8 @@ benefitsRouter.post("/admin/extract",async(req,res)=>{
 benefitsRouter.post("/admin/feeds/bizinfo/run",async(_req,res)=>res.json(await runBizinfoFeed()));
 // AI 공고 정리: 바로 시작만 하고 진행 상황은 /admin/ai/status 로 본다.
 benefitsRouter.post("/admin/ai/run",async(_req,res)=>{
-  if(!aiReady()) throw fail("ANTHROPIC_API_KEY 설정이 필요합니다.",409);
+  if(!aiReady()) throw fail(process.env.IROUN_AI_STRUCTURING_ENABLED==="true"
+    ?"ANTHROPIC_API_KEY 설정이 필요합니다.":"AI 공고 정리가 중지되어 있습니다.",409);
   if(!aiJob.running) void runAiStructuring().catch(()=>undefined);
   res.json({...aiJob,running:true});
 });
