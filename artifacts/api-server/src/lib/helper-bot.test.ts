@@ -23,7 +23,7 @@ const ai: AiResult = {
 // AI 공고 정리가 실제로 저장하는 형태 그대로 만든다.
 const benefit = applyAi(raw, ai, "claude-haiku-5-5", now);
 const fits = { province: "경기", district: "시흥시", industry: "음식점", employees: 2, revenueWon: 80_000_000 };
-const env = { IROUN_HELPER_ENABLED: "true", ANTHROPIC_API_KEY: "test-key" } as NodeJS.ProcessEnv;
+const env = { IROUN_HELPER_ENABLED: "true", IROUN_HELPER_API_KEY: "test-key" } as NodeJS.ProcessEnv;
 const loadBenefit = async (id: string) => (id === benefit.id ? benefit : null);
 const text = (data: unknown) => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(data) }], usage: { input_tokens: 900, output_tokens: 120 } }));
 const answer = { title: "지원 금액", summary: "최대 300만 원까지 지원해요.", points: [{ label: "지원액", text: "점포 개선비 최대 300만 원" }], note: "", ask: "", source: "최대지원금액", needsStaff: false, open: "", suggestions: [] };
@@ -178,5 +178,47 @@ describe("이로운도우미 요청 서명", () => {
     expect(trustedHelperRequest({ timestamp, signature, path, raw: body }, secret, now.getTime() + 301000)).toBe(false);
     expect(trustedHelperRequest({ timestamp, signature, path, raw: body, origin: "https://go.irowoon.com" }, secret, now.getTime())).toBe(false);
     expect(trustedHelperRequest({ timestamp, signature, path, raw: body }, "", now.getTime())).toBe(false);
+  });
+});
+
+
+describe("PR 검토 회귀", () => {
+  it("공고 정리 키를 챗봇 키로 쓰지 않는다", async () => {
+    const fetcher = vi.fn();
+    await expect(handleHelper({action:"chat",benefitId:benefit.id,message:"얼마예요?"}, {
+      loadBenefit,fetcher,now:()=>now,env:{IROUN_HELPER_ENABLED:"true",ANTHROPIC_API_KEY:"notice-only"},
+    })).rejects.toMatchObject({status:503});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("DB의 AI 정리만 전송하고 원문·옛 산정문을 제외한다", async () => {
+    const fetcher=vi.fn(async (..._args: Parameters<typeof fetch>)=>text(answer));
+    await handleHelper({action:"chat",benefitId:benefit.id,message:"얼마예요?"}, {
+      loadBenefit:async()=>({...benefit,support:"RAW_ORIGINAL_SECRET",calculation:"LEGACY_CALCULATION_SECRET"}),fetcher,now:()=>now,env,
+    });
+    const sent=JSON.stringify(fetcher.mock.calls);
+    expect(sent).not.toContain("RAW_ORIGINAL_SECRET");
+    expect(sent).not.toContain("LEGACY_CALCULATION_SECRET");
+  });
+  it("정리되지 않은 수집 공고는 Claude에 보내지 않는다", async () => {
+    const fetcher=vi.fn();
+    const res=await handleHelper({action:"chat",benefitId:raw.id,message:"얼마예요?"}, {loadBenefit:async()=>raw,fetcher,now:()=>now,env});
+    expect(res.messages[0]?.needsStaff).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("추출에 미확인 조건이 남으면 통과로 표시하지 않는다", () => {
+    expect(helperStatus({...benefit,extraction:{...benefit.extraction!,cautions:["중복 지원 기준 미확인"]}},fits,[],now).kind).toBe("review");
+  });
+  it("도구 왕복도 호출 상한에 포함한다", async () => {
+    const fetcher=vi.fn(async()=>Response.json({stop_reason:"tool_use",content:[{type:"tool_use",id:"tool-1",name:"check_eligibility",input:{facts:{employees:2}}}]}));
+    await expect(handleHelper({action:"chat",benefitId:benefit.id,message:"직원이 두 명이에요"},{
+      loadBenefit,fetcher,now:()=>now,env:{...env,IROUN_HELPER_MAX_PER_DAY:"1"},
+    })).rejects.toMatchObject({status:429});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("일반 문의는 가상의 지원사업 자격 통과로 처리하지 않는다", async () => {
+    const loader=vi.fn();
+    const res=await handleHelper({action:"request",benefitId:"helper-general"},{loadBenefit:loader,now:()=>now,env});
+    expect(loader).not.toHaveBeenCalled();
+    expect(res.requestSummary?.recheck).toBe("담당자 확인 필요");
   });
 });

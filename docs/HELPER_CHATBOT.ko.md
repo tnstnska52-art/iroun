@@ -49,7 +49,7 @@ async function callHelper(body) {
 ```json
 {
   "action": "greet | chat | request",
-  "benefitId": "공고 id (공고 조회 API가 주는 id 그대로)",
+  "benefitId": "공고 id (공고 조회 API가 주는 id 그대로, 일반 문의는 helper-general)",
   "message": "고객이 입력했거나 누른 버튼의 글자 (chat만)",
   "history": [{ "role": "customer | helper | staff", "text": "..." }],
   "facts": { },
@@ -119,7 +119,7 @@ Claude 호출이 실패하면 오류가 아니라 "잠시 답변이 어려워요
 | 이름 | 값 | 설명 |
 |---|---|---|
 | `IROUN_HELPER_ENABLED` | `true` | 이 값이 `true`가 아니면 Claude를 부르지 않습니다(인사·재확인 버튼·요청 요약은 동작) |
-| `IROUN_HELPER_API_KEY` | Claude API 키 | 없으면 `ANTHROPIC_API_KEY`를 씁니다. 챗봇 비용을 따로 보려면 별도 키를 넣으세요 |
+| `IROUN_HELPER_API_KEY` | Claude API 키 | 전용 키만 사용합니다. 없으면 AI 답변을 호출하지 않습니다(공고 정리 키 사용 금지) |
 | `IROUN_HELPER_MODEL` | (선택) | 기본 `claude-sonnet-5-5`. `claude-haiku-5-5`로 바꾸면 더 싸고 빠릅니다 |
 | `IROUN_HELPER_MAX_PER_DAY` | (선택) | 하루 Claude 호출 상한. 기본 1000. 서버가 재시작되면 다시 셉니다 |
 | `IROUN_HELPER_SECRET` | (선택) | 챗봇 전용 서명 키(64자 hex). 없으면 `CRM_APP_PROFILE_SECRET` |

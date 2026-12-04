@@ -79,8 +79,16 @@ export class HelperError extends Error {
 }
 
 export const helperReady = (env: NodeJS.ProcessEnv = process.env) =>
-  env.IROUN_HELPER_ENABLED === "true" && !!(env.IROUN_HELPER_API_KEY || env.ANTHROPIC_API_KEY)?.trim();
+  env.IROUN_HELPER_ENABLED === "true" && !!env.IROUN_HELPER_API_KEY?.trim();
 const helperModel = (env: NodeJS.ProcessEnv) => (env.IROUN_HELPER_MODEL || "claude-sonnet-5-5").trim();
+
+const generalBenefit: Benefit = {
+  id: "helper-general", title: "일반 문의", kind: "지원금", audience: "사업", category: "경영", region: "전국",
+  agency: "이로운사람들", sourceUrl: "https://go.irowoon.com", sourceId: "helper-general",
+  summary: "이로운사람들 서비스 이용 문의. 지원사업별 자격·금액은 해당 사업을 선택해서 확인하며, 담당자 처리는 회사에 요청하기를 통해 접수한다.",
+  support: "", calculation: "", checks: [], documents: [], rules: [], startsAt: "", endsAt: "", checkedAt: "2026-12-04T00:00:00Z",
+  budgetStatus: "확인 필요", status: "확인 필요", reviewStatus: "공개", isTest: false,
+};
 
 /* ---------- 조건 정리 ---------- */
 
@@ -169,6 +177,7 @@ const YES_NO = ["예", "아니오", "잘 모르겠어요"];
 const noticeText = (b: Benefit) => [...b.checks, ...b.rules.map((r) => r.label), b.summary, b.support].join(" ");
 
 export function helperStatus(b: Benefit, facts: HelperFacts, skipped: string[] = [], now = new Date()): HelperStatus {
+  if (b.id === "helper-general") return { kind: "review", reasons: [], exclusions: [], unknowns: ["일반 문의 내용 담당자 확인"] };
   const profile = factsToProfile(facts);
   const match = matchBenefit(b, profile, now)[0]!;
   const base = { reasons: match.reasons, exclusions: match.exclusions, unknowns: match.unknowns };
@@ -193,7 +202,8 @@ export function helperStatus(b: Benefit, facts: HelperFacts, skipped: string[] =
   if (DELINQUENCY_TEXT.test(text) && !facts.delinquency && !skipped.includes("delinquency")) return ask({ key: "delinquency", rule: "금융 연체·보증사고가 없을 것", question: "금융 연체나 보증사고(대위변제) 이력이 있나요?", choices: ["없어요", "있어요", "잘 모르겠어요"] });
   // 조건표가 다 맞아도 남는 확인 사항(예산·접수 상태·세부 자격·건너뛴 항목)은 담당자가 확인한다.
   const final = matchBenefit(b, factsToProfile(facts), now)[0]!;
-  if (final.unknowns.length || skipped.length) return { kind: "review", reasons: final.reasons, exclusions: final.exclusions, unknowns: final.unknowns };
+  const unresolved = [...new Set([...final.unknowns, ...(b.extraction?.cautions ?? []), ...(b.extraction?.missing ?? [])])];
+  if (unresolved.length || skipped.length) return { kind: "review", reasons: final.reasons, exclusions: final.exclusions, unknowns: unresolved };
   return { kind: "passed", reasons: final.reasons, exclusions: final.exclusions, unknowns: final.unknowns };
 }
 
@@ -224,6 +234,7 @@ const toPoints = (label: string, lines: string[], max = 4) => lines.slice(0, max
 const plain = (m: HelperMessage) => [m.title, m.summary, ...m.points.map((p) => `${p.label}: ${p.text}`), m.note, m.ask].filter(Boolean).join(" ");
 
 export function greetMessage(b: Benefit, docs: HelperDocs = {}): HelperMessage {
+  if (b.id === "helper-general") return message(b.id, {title: HELPER_NAME, summary: "서비스 이용이나 지원사업에 대해 궁금한 점을 말씀해 주세요.", suggestions: ["서류는 어디에 올리나요?", "담당자에게 어떻게 요청하나요?"]});
   const uploaded = (docs.uploaded ?? []).slice(0, 30);
   const missing = (docs.missing ?? []).slice(0, 30);
   const allDone = uploaded.length > 0 && missing.length === 0;
@@ -257,7 +268,7 @@ function benefitForPrompt(b: Benefit) {
     id: b.id, 사업명: b.title, 기관: b.agency, 분류: b.category, 지원지역: effectiveRegion(b), 접수상태: b.status,
     신청기간: `${b.startsAt || "미정"} ~ ${b.endsAt || "예산 소진 시까지 또는 상시"}`,
     최대지원금액: b.maxAmount ? won(b.maxAmount) : "공고에서 확인되지 않음",
-    선정방식: selectionType(b), 요약: b.summary.slice(0, 1500), 지원내용: b.support.slice(0, 2000), 금액계산: b.calculation.slice(0, 800),
+    선정방식: selectionType(b), 요약: b.summary.slice(0, 1500),
     신청조건: b.rules.map((r) => r.label), 확인사항: b.checks.slice(0, 20), 제출서류: b.documents,
     공고에서확인못한조건: b.extraction?.cautions ?? [], 공식공고주소: b.sourceUrl,
   };
@@ -334,7 +345,7 @@ async function callClaude(body: Record<string, unknown>, deps: Required<Pick<Hel
     signal: AbortSignal.timeout(45000),
     headers: {
       "content-type": "application/json",
-      "x-api-key": (deps.env.IROUN_HELPER_API_KEY || deps.env.ANTHROPIC_API_KEY || "").trim(),
+      "x-api-key": (deps.env.IROUN_HELPER_API_KEY || "").trim(),
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({ model, max_tokens: 3000, output_config: { effort: "low" }, ...(thinking ? { thinking } : {}), ...body }),
@@ -347,6 +358,7 @@ async function callClaude(body: Record<string, unknown>, deps: Required<Pick<Hel
   const count = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0 ? Number(v) : 0;
   tokens.input += count(data.usage?.input_tokens) + count(data.usage?.cache_read_input_tokens) + count(data.usage?.cache_creation_input_tokens);
   tokens.output += count(data.usage?.output_tokens);
+  if (data.stop_reason === "max_tokens" || data.stop_reason === "refusal") throw new Error("Claude API 응답을 완성하지 못했습니다.");
   return data;
 }
 
@@ -419,12 +431,14 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
   const fetcher = deps.fetcher ?? fetch;
   if (!input || typeof input !== "object" || !["greet", "chat", "request"].includes(input.action)) throw new HelperError(400, "HELPER_INPUT", "요청 형식을 확인해 주세요.");
   if (typeof input.benefitId !== "string" || !/^[\w.:-]{1,80}$/.test(input.benefitId)) throw new HelperError(400, "HELPER_INPUT", "지원사업을 확인해 주세요.");
-  const benefit = await deps.loadBenefit(input.benefitId);
+  const benefit = input.benefitId === "helper-general" ? generalBenefit : await deps.loadBenefit(input.benefitId);
   if (!benefit || benefit.isTest) throw new HelperError(404, "HELPER_BENEFIT", "지원사업을 찾을 수 없습니다.");
 
   let facts = mergeFacts({}, input.facts, now);
   let recheck = normalizeRecheck(input.recheck);
-  const docs: HelperDocs = { uploaded: (input.docs?.uploaded ?? []).filter((s) => typeof s === "string").slice(0, 30), missing: (input.docs?.missing ?? []).filter((s) => typeof s === "string").slice(0, 30) };
+  const labels = (value: unknown) => (Array.isArray(value) ? value : []).filter((s): s is string => typeof s === "string" && !PRIVATE.test(s)).map(s => s.slice(0, 120)).slice(0, 30);
+  const docs: HelperDocs = { uploaded: labels(input.docs?.uploaded), missing: labels(input.docs?.missing) };
+  const turns = (Array.isArray(input.history) ? input.history : []).filter(t => t && typeof t.text === "string").slice(-10);
   const out: HelperMessage[] = [];
   const done = (extra: Partial<HelperResponse> = {}): HelperResponse => ({ benefitId: benefit.id, messages: out, facts, recheck, ...extra });
 
@@ -440,7 +454,7 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
     const open = ["신청 진행 요청"];
     if (docs.missing?.length) open.push(`미제출 서류: ${docs.missing.join(", ")}`);
     open.push(...status.exclusions.map((line) => `조건 불일치: ${line}`), ...status.unknowns.map((line) => `확인 필요: ${line}`));
-    for (const turn of input.history ?? []) if (turn?.role === "helper" && typeof turn.text === "string" && /담당자 확인/.test(turn.text)) { open.push("대화 중 담당자 확인이 필요하다고 안내한 내용이 있음"); break; }
+    for (const turn of turns) if (turn?.role === "helper" && typeof turn.text === "string" && /담당자 확인/.test(turn.text)) { open.push("대화 중 담당자 확인이 필요하다고 안내한 내용이 있음"); break; }
     recheck = { active: false, key: null, skipped: recheck.skipped };
     out.push(message(benefit.id, {
       title: "회사에 요청했어요", summary: "담당자에게 요청을 보냈어요.",
@@ -477,10 +491,14 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
     }
   }
   if (!helperReady(env)) throw new HelperError(503, "HELPER_OFF", "이로운도우미가 꺼져 있습니다.");
+  if (/^(bizinfo-|kstartup-|gov24-)/.test(benefit.id) && !benefit.extraction?.ai) {
+    out.push(message(benefit.id, { title: "공고 내용을 확인 중이에요", summary: "이 사업은 정리된 조건표를 준비 중이에요.", note: "회사에 요청하기로 담당자에게 확인을 요청할 수 있어요.", needsStaff: true }));
+    return done({customerText: question});
+  }
   reserveCall(env, typeof input.customerRef === "string" ? input.customerRef.slice(0, 100) : undefined, now);
 
   const before = recheck.active ? helperStatus(benefit, facts, recheck.skipped, now) : null;
-  const history = (input.history ?? []).filter((t) => t && typeof t.text === "string" && ["customer", "helper", "staff"].includes(t.role)).slice(-10)
+  const history = (turns).filter((t) => t && typeof t.text === "string" && ["customer", "helper", "staff"].includes(t.role)).slice(-10)
     .map((t) => `${t.role === "customer" ? "고객" : t.role === "staff" ? "담당자" : HELPER_NAME}: ${PRIVATE.test(t.text) ? MASKED : t.text.slice(0, 600)}`).join("\n");
   const flow = recheck.active && before?.next
     ? `고객이 회사에 요청하기 전 대표자 조건을 다시 확인하는 중입니다. 확인 중인 조건: ‘${before.next.rule}’ (질문: ${before.next.question}). 고객 답에서 조건을 뽑아 check_eligibility를 호출하세요.`
@@ -495,6 +513,7 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
   let reply: Partial<HelperMessage> | null = null;
   try {
     for (let round = 0; round < 4; round += 1) {
+      if (round > 0) reserveCall(env, undefined, (deps.now ?? (() => new Date()))());
       const response = await callClaude({ system, tools: TOOLS, messages }, { fetcher, env }, tokens);
       const uses = (response.content ?? []).filter((block) => block.type === "tool_use");
       if (response.stop_reason !== "tool_use" || !uses.length) {
@@ -515,6 +534,7 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
       }) });
     }
   } catch (error) {
+    if (error instanceof HelperError) throw error;
     logger.warn({ reason: error instanceof Error ? error.message : "unknown" }, "이로운도우미 Claude 호출 실패");
   }
   const used = { ...tokens, model: helperModel(env) };
