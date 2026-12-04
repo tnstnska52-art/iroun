@@ -14,6 +14,7 @@ import { documentsRouter } from "./routes/documents";
 import healthRouter from "./routes/health";
 import { mountPublicPages } from "./lib/public-pages";
 import { createBizgoRelay } from "./lib/bizgo-relay";
+import { helperHandler, HELPER_PATH } from "./routes/helper";
 
 const app: Express = express();
 
@@ -45,6 +46,8 @@ app.post("/api/internal/bizgo-relay", express.raw({ type: "application/json", li
   const result = await bizgoRelay({ raw: req.body, timestamp: req.get("x-iroun-timestamp") || "", nonce: req.get("x-iroun-nonce") || "", signature: req.get("x-iroun-signature") || "" });
   res.set({ "Cache-Control": "no-store", "X-Iroun-Bizgo-Relay": "1" }).status(result.status).type("application/json").send(result.body);
 });
+// 이로운도우미(고객 창구 챗봇): CRM 서버가 서명한 요청만 받는다. 브라우저·Clerk 세션과 무관하다.
+app.post(HELPER_PATH, express.raw({ type: "application/json", limit: "64kb", inflate: false }), helperHandler);
 // 주소를 브라우저로 직접 열었을 때 보이는 안내(앱 전용 서버라 화면은 없다).
 // 스토어 등록용 공개 안내(개인정보처리방침·약관·계정 삭제·고객 지원).
 mountPublicPages(app);
