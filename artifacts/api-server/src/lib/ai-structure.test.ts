@@ -64,15 +64,20 @@ describe("AI 공고 정리 회차 제한", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("정확히 저장한 메시지를 Haiku 4.5에 보내고 회차당 50건에서 종료", async () => {
+  it("정확히 저장한 메시지를 Haiku 5.5에 보내고 회차당 50건에서 종료", async () => {
     configure();
     vi.stubEnv("IROUN_AI_MAX_PER_RUN", "100");
     const fetcher = vi.fn(async (..._request: Parameters<typeof fetch>) => success());
     const round = await runAiStructuring(fetcher);
     expect(fetcher).toHaveBeenCalledTimes(50);
-    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
-      model: "claude-haiku-4-5", messages: [{ role: "user", content: queue[0]?.input }],
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(body).toMatchObject({
+      model: "claude-haiku-5-5", thinking: { type: "disabled" },
+      tool_choice: { type: "tool", name: "save_conditions" },
+      messages: [{ role: "user", content: queue[0]?.input }],
     });
+    // Haiku 5.5는 표본 추출 설정을 보내면 400 오류를 낸다.
+    for (const key of ["temperature", "top_p", "top_k"]) expect(body).not.toHaveProperty(key);
     expect(round).toMatchObject({
       stopReason: "run_limit", done: 50, failed: 0, processed: { new: 17, unprocessed: 17, changed: 16 },
       tokens: { input: 500, output: 100 },
@@ -99,6 +104,18 @@ describe("AI 공고 정리 회차 제한", () => {
     expect(mocks.status).toHaveBeenCalledWith("ai-structuring", expect.objectContaining({ requestId, done: 1 }));
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(mocks.release).toHaveBeenCalledTimes(2);
+  });
+
+  it("출력이 한도에서 잘린 응답은 저장하지 않고 회차를 종료", async () => {
+    configure();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      stop_reason: "max_tokens",
+      content: [{ type: "tool_use", name: "save_conditions", input: ai }],
+      usage: { input_tokens: 10, output_tokens: 2000 },
+    })));
+    expect(await runAiStructuring(fetcher)).toMatchObject({ stopReason: "api_error", done: 1, failed: 1 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(mocks.processed).not.toHaveBeenCalled();
   });
 
   it.each([400, 429, 529])("API 오류 %i에서 재시도나 다른 공고 호출 없이 종료", async (status) => {
