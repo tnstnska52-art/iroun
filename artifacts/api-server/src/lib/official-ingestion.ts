@@ -1,4 +1,5 @@
 import { pool } from "@workspace/db";
+import { recordAiNoticeInput } from "./ai-notice-input";
 import { audit } from "./benefit-store";
 import { benefitSchema, excludedCategory, normalizeSourceKey, officialUrl, publicBenefit } from "./benefit-domain";
 
@@ -50,6 +51,7 @@ export async function stageOfficialNotice(
         "INSERT INTO iroun_feed_snapshots(source_id,content_hash,checked_at) VALUES($1,$2,$3) ON CONFLICT(source_id) DO UPDATE SET content_hash=EXCLUDED.content_hash,checked_at=EXCLUDED.checked_at",
         [b.sourceId,options.contentHash,b.checkedAt],
       );
+      await recordAiNoticeInput(client, {...b,id:prior?.id??b.id}, prior);
     };
     if(prior && options.baselineOnly){
       // The first feed observation may be a manually curated seed. Establish a

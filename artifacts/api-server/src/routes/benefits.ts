@@ -13,7 +13,7 @@ import { registerDevice } from "../lib/push-delivery";
 import { bizinfoStatus,runBizinfoFeed } from "../lib/official-feed";
 import { extractNotice } from "../lib/notice-extract";
 import {publicFeedStatus,runPublicFeed} from "../lib/public-feeds";
-import {aiJob,aiReady,runAiStructuring} from "../lib/ai-structure";
+import {aiJob,aiReady,readAiStatus,runAiStructuring} from "../lib/ai-structure";
 import {bulkFeedStatus,hideDuplicates,runGov24Bulk,runKstartup} from "../lib/bulk-feeds";
 import {collectAll} from "../lib/service-scheduler";
 import {claimPendingCrm,ensureCrmTables,crmSyncReady} from "../lib/crm-contracts";
@@ -271,11 +271,26 @@ benefitsRouter.get("/admin/dashboard",async(_req,res)=>{
     }
   }));
 
-  const everything=await allBenefits();
+  const [everything,ai]=await Promise.all([allBenefits(),readAiStatus()]);
+  const aiStatus=!ai.ready ? "중지"
+    : ai.running ? "실행 중" : ai.stopReason==="daily_limit" ? "일일 한도 도달"
+    : ai.stopReason==="api_error"||ai.stopReason==="error" ? "오류로 중단"
+    : ai.stopReason==="run_limit" ? "회차 한도 도달" : "대기";
+  const aiConnection={
+    name:"AI 공고 정리",
+    status:aiStatus,
+    reason:[
+      ai.ready?`${ai.intervalMinutes}분마다 실행`:"AI 공고 정리 중지 상태입니다.",
+      `회차당 최대 ${ai.maxPerRun}건`,
+      `일일 최대 ${ai.maxPerDay}건`,
+      ai.usedToday===null?"오늘 사용량 확인 필요":`오늘(한국시간) ${ai.usedToday}건 사용`,
+      ai.lastError,
+    ].filter(Boolean).join(" · "),
+  };
   res.json({benefits:everything.filter(b=>!isWelfare(b)),welfareCount:everything.filter(isWelfare).length,users:customers,
     audit:(await pool.query("SELECT * FROM iroun_audit ORDER BY id DESC LIMIT 300")).rows,
     deletions:(await pool.query("SELECT * FROM iroun_deletions ORDER BY created_at DESC LIMIT 100")).rows,
-    connections:[...connections.filter(c=>!["정부24","기업마당"].includes(c.name)),await bizinfoStatus(),...await publicFeedStatus(),...await bulkFeedStatus()]});
+    connections:[...connections.filter(c=>!["정부24","기업마당"].includes(c.name)),await bizinfoStatus(),...await publicFeedStatus(),...await bulkFeedStatus(),aiConnection]});
 });
 // 공고 원문을 붙여 넣으면 지역·조건·금액·서류를 뽑아 준다. 저장하지 않고 결과만 돌려준다.
 benefitsRouter.post("/admin/extract",async(req,res)=>{
@@ -290,17 +305,17 @@ benefitsRouter.post("/admin/ai/run",async(_req,res)=>{
   if(!aiJob.running) void runAiStructuring().catch(()=>undefined);
   res.json({...aiJob,running:true});
 });
-benefitsRouter.get("/admin/ai/status",async(_req,res)=>res.json({ready:aiReady(),...aiJob}));
+benefitsRouter.get("/admin/ai/status",async(_req,res)=>res.json(await readAiStatus()));
 // 정부24 전체·K-Startup 수집과 중복 정리를 지금 바로 돌린다(결과를 기다리지 않음).
 benefitsRouter.post("/admin/feeds/all/run",async(req,res)=>{
   // kstartup-archive: 작년(또는 body.year) 마감 공고를 모아 '놓친 지원금'을 채운다.
   const which=z.enum(["all","gov24","kstartup","kstartup-archive","bizinfo-archive","dedupe"]).default("all").parse(req.body?.source);
   const year=z.coerce.number().int().min(2015).max(new Date().getFullYear()-1).default(new Date().getFullYear()-1).parse(req.body?.year??undefined);
   const job=which==="gov24"?runGov24Bulk(fetch,true):which==="kstartup"?runKstartup():which==="kstartup-archive"?runKstartup(fetch,{archiveYear:year}):which==="bizinfo-archive"?runBizinfoArchive(fetch,{year,restart:req.body?.restart===true}):which==="dedupe"?hideDuplicates():collectAll();
-  void Promise.resolve(job).then(async()=>{if(which!=="dedupe"&&which!=="all"&&aiReady()){await runAiStructuring();await hideDuplicates();}}).catch(()=>undefined);
+  void Promise.resolve(job).then(async()=>{if(which!=="dedupe"&&which!=="all"&&aiReady())await hideDuplicates();}).catch(()=>undefined);
   res.json({started:which});
 });
-benefitsRouter.get("/admin/feeds/status",async(_req,res)=>res.json({feeds:[await bizinfoStatus(),...await publicFeedStatus(),...await bulkFeedStatus()],ai:{ready:aiReady(),...aiJob}}));
+benefitsRouter.get("/admin/feeds/status",async(_req,res)=>res.json({feeds:[await bizinfoStatus(),...await publicFeedStatus(),...await bulkFeedStatus()],ai:await readAiStatus()}));
 benefitsRouter.post("/admin/feeds/public/run",async(req,res)=>{
   const source=z.enum(["gov24","welfareCentral","welfareLocal"]).parse(req.body?.source);
   res.json(await runPublicFeed(source));

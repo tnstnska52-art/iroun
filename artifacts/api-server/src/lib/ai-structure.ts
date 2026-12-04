@@ -1,5 +1,5 @@
 /**
- * AI 공고 정리: 공고 원문(기업마당 상세 페이지 등)을 읽어 고객 조건 비교에 쓰는 항목을 뽑는다.
+ * AI 공고 정리: DB에 저장된 공식 공고 원문을 읽어 고객 조건 비교에 쓰는 항목을 뽑는다.
  *
  * - IROUN_AI_STRUCTURING_ENABLED=true와 ANTHROPIC_API_KEY가 모두 설정됐을 때만 호출한다.
  * - 원문에 적힌 내용만 쓰게 지시하고, 못 찾은 항목은 비워 둔다(추정 금지).
@@ -12,6 +12,8 @@ import { pool } from "@workspace/db";
 import { audit } from "./benefit-store";
 import { benefitSchema, excludedCategory, publicBenefit, type Benefit } from "./benefit-domain";
 import { logger } from "./logger";
+import { getAiCandidateCounts, getAiCandidates, getAiDailyUsage, markAiProcessed, reserveAiDailyCall, type AiCandidate } from "./ai-notice-input";
+import { storedFeedState, storeFeedState } from "./public-feeds";
 
 type Rule = Benefit["rules"][number];
 
@@ -19,7 +21,8 @@ type Rule = Benefit["rules"][number];
 export const AI_INDUSTRIES = ["음식점", "도소매", "서비스", "제조", "건설", "운수", "숙박", "교육", "보건·복지", "정보통신", "농림어업", "기타"] as const;
 const PROVINCE_KEYS = ["전국", "서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"];
 export const AI_VERSION = 4;
-const SOURCES = ["bizinfo-", "kstartup-", "gov24-", "welfareCentral-", "welfareLocal-"];
+const MODEL = "claude-haiku-4-5";
+export const AI_INTERVAL_MINUTES = 60;
 
 export interface AiResult {
   is_business_support: boolean;
@@ -95,67 +98,46 @@ const SYSTEM = [
   "금액은 원 단위 정수로 바꾼다(예: 3천만원 → 30000000). 업체당 한도가 아닌 총예산은 max_amount_won 에 넣지 않는다.",
 ].join("\n");
 
-let workingModel: string | null = null;
-function candidateModels() {
-  const list = [process.env.IROUN_AI_MODEL?.trim(), "claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-5-5"].filter(Boolean) as string[];
-  return workingModel ? [workingModel, ...list.filter((m) => m !== workingModel)] : [...new Set(list)];
-}
-
 export const aiReady = (env: NodeJS.ProcessEnv = process.env) =>
   env.IROUN_AI_STRUCTURING_ENABLED === "true" && !!env.ANTHROPIC_API_KEY?.trim();
 
-async function callClaude(title: string, agency: string, text: string, fetcher: typeof fetch = fetch): Promise<{ result: AiResult; model: string }> {
-  const key = process.env.ANTHROPIC_API_KEY!.trim();
-  let lastError = "";
-  for (const model of candidateModels()) {
-    const res = await fetcher("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: AbortSignal.timeout(60000),
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model, max_tokens: 1200, temperature: 0, system: SYSTEM,
-        tools: [TOOL], tool_choice: { type: "tool", name: TOOL.name },
-        messages: [{ role: "user", content: `공고 제목: ${title}\n주관·소관 기관: ${agency}\n\n공고 원문:\n${text}` }],
-      }),
-    });
-    if (res.status === 404 || res.status === 400) {
-      const body = await res.text();
-      if (/model/i.test(body) && !/credit|balance|billing/i.test(body)) { lastError = `model ${model} unavailable`; continue; }
-      let why = "";
-      try { why = String((JSON.parse(body) as { error?: { message?: string } }).error?.message ?? "").slice(0, 160); } catch { /* 본문 없음 */ }
-      throw new Error(`AI 요청 거절(${res.status})${why ? `: ${why}` : ""}`);
-    }
-    if (res.status === 429 || res.status === 529) throw Object.assign(new Error("AI 호출 한도"), { retry: true });
-    if (!res.ok) throw new Error(`AI 응답 실패(${res.status})`);
-    const data = await res.json() as { content?: { type: string; input?: unknown }[] };
-    const block = data.content?.find((c) => c.type === "tool_use");
-    if (!block?.input) throw new Error("AI 응답 형식 확인 필요");
-    workingModel = model;
-    return { result: block.input as AiResult, model };
-  }
-  throw new Error(`사용 가능한 AI 모델 없음: ${lastError}`);
-}
+type Tokens = { input: number; output: number; cacheCreationInput: number; cacheReadInput: number };
+const emptyTokens = (): Tokens => ({ input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 });
+const tokenCount = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 
-const strip = (html: string) => html
-  .replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
-  .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ")
-  .replace(/&nbsp;|&#160;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, "\"")
-  .replace(/[ \t\r]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
-
-/** 공고 원문 글자. 기업마당은 공식 상세 페이지를 읽고, 그 외는 저장된 요약을 쓴다. */
-export async function noticeText(b: Benefit, fetcher: typeof fetch = fetch): Promise<string> {
-  const base = [b.summary, b.support !== b.summary ? b.support : "", b.checks.join("\n")].filter(Boolean).join("\n");
-  if (!b.sourceUrl.startsWith("https://www.bizinfo.go.kr/")) return base.slice(0, 7000);
-  try {
-    const res = await fetcher(b.sourceUrl, { signal: AbortSignal.timeout(20000), headers: { "user-agent": "Mozilla/5.0 (iroun-benefits notice reader)" } });
-    if (!res.ok) return base.slice(0, 7000);
-    const text = strip(await res.text());
-    const start = Math.max(0, text.indexOf(b.title.slice(0, 15)));
-    const body = text.slice(start, start + 9000);
-    return (body.length > 300 ? body : `${base}\n${body}`).slice(0, 9000);
-  } catch {
-    return base.slice(0, 7000);
+async function callClaude(input: string, fetcher: typeof fetch, tokens: Tokens): Promise<AiResult> {
+  const res = await fetcher("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(60000),
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": process.env.ANTHROPIC_API_KEY!.trim(),
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: MODEL, max_tokens: 1200, temperature: 0, system: SYSTEM,
+      tools: [TOOL], tool_choice: { type: "tool", name: TOOL.name },
+      messages: [{ role: "user", content: input }],
+    }),
+  });
+  if (!res.ok) {
+    const body = res.status === 400 ? await res.text().catch(() => "") : "";
+    if (/credit balance|insufficient credit|billing/i.test(body)) throw new Error("Claude API 크레딧 부족");
+    throw new Error(`Claude API 응답 실패 (HTTP ${res.status})`);
   }
+  const data = await res.json() as {
+    content?: { type: string; name?: string; input?: unknown }[];
+    usage?: Record<string, unknown>;
+  };
+  tokens.input += tokenCount(data.usage?.input_tokens);
+  tokens.output += tokenCount(data.usage?.output_tokens);
+  tokens.cacheCreationInput += tokenCount(data.usage?.cache_creation_input_tokens);
+  tokens.cacheReadInput += tokenCount(data.usage?.cache_read_input_tokens);
+  const result = data.content?.find((c) => c.type === "tool_use" && c.name === TOOL.name)?.input as AiResult | undefined;
+  if (!result || typeof result.is_business_support !== "boolean" || typeof result.is_loan_or_guarantee !== "boolean"
+    || typeof result.summary !== "string" || !Array.isArray(result.unclear)) throw new Error("Claude API 응답 형식 오류");
+  return result;
 }
 
 const isoDate = (s: string | null | undefined) => {
@@ -178,7 +160,6 @@ function normalizeRegion(r: string): string {
 
 /** '서울특별시'·'인천광역시'·'대구' 같은 시·도 이름(시·군·구가 아님) */
 const isProvinceName = (d: string) => /(특별시|광역시|특별자치시|특별자치도)$/.test(d) || PROVINCE_KEYS.includes(d) || PROVINCE_KEYS.some((p) => d === `${p}시`);
-const badDistrictRule = (b: Benefit) => b.rules.some((r) => r.field === "district" && Array.isArray(r.value) && r.value.some((v) => typeof v === "string" && isProvinceName(v)));
 
 /** AI 결과를 공고에 반영한다. 순수 함수(테스트 대상). */
 export function applyAi(b: Benefit, x: AiResult, model: string, now = new Date()): Benefit {
@@ -264,53 +245,141 @@ export function aiReviewStatus(prev: Benefit, next: Benefit, x: AiResult): Benef
   return publicBenefit({ ...next, reviewStatus: "공개" }) ? "공개" : prev.reviewStatus;
 }
 
-export const aiJob = { running: false, total: 0, done: 0, failed: 0, published: 0, hidden: 0, startedAt: "", finishedAt: "", lastError: "", model: "" };
+type Counts = Record<AiCandidate["kind"], number>;
+const counts = (): Counts => ({ new: 0, unprocessed: 0, changed: 0 });
+type StopReason = "run_limit" | "daily_limit" | "api_error" | "error";
 
-const needsAi = (b: Benefit) => !b.isTest && b.audience === "사업" && SOURCES.some((s) => b.id.startsWith(s))
-  // 규칙 버전이 올라가면 숨긴(비공개) 공고는 빼고 다시 읽는다(비용 절약).
-  && (!b.extraction?.ai || (b.extraction.ai.version < AI_VERSION && b.reviewStatus !== "비공개") || badDistrictRule(b)
-    // 원문이 바뀌어 다시 검토대기가 된 공고는 다시 읽는다.
-    || b.stale === true
-    || (b.reviewStatus === "검토대기" && Date.parse(b.checkedAt) > Date.parse(b.extraction.at)));
+export const aiJob = {
+  running: false, total: 0, done: 0, failed: 0, published: 0, hidden: 0,
+  startedAt: "", finishedAt: "", lastError: "", model: "",
+  stopReason: null as StopReason | null, eligible: counts(), attempted: counts(), processed: counts(), tokens: emptyTokens(),
+};
+const AI_STATE_KEY = "ai-structuring";
+const AI_RUN_LOCK = 84117;
 
-/** 아직 AI 정리를 안 한 공고를 정리한다. 동시에 한 번만 돈다. */
-export async function runAiStructuring(limit = 2000, concurrency = 4, fetcher: typeof fetch = fetch) {
+function configuredLimit(value: string | undefined, maximum: number) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? Math.min(n, maximum) : maximum;
+}
+const aiLimits = () => ({
+  maxPerRun: configuredLimit(process.env.IROUN_AI_MAX_PER_RUN, 50),
+  maxPerDay: configuredLimit(process.env.IROUN_AI_MAX_PER_DAY, 200),
+});
+
+export async function readAiStatus() {
+  const limits = aiLimits();
+  const ready = aiReady();
+  const [lastRun, usedToday] = await Promise.all([
+    storedFeedState(AI_STATE_KEY).catch(() => ({})),
+    getAiDailyUsage().catch(() => null),
+  ]);
+  const state: typeof aiJob = aiJob.running ? aiJob : { ...aiJob, ...lastRun, running: false };
+  const reachedToday = usedToday !== null && usedToday >= limits.maxPerDay;
+  const stopReason = reachedToday ? "daily_limit" : state.stopReason === "daily_limit" ? null : state.stopReason;
+  const lastError = reachedToday ? `일일 AI 공고 정리 한도 ${limits.maxPerDay}건에 도달했습니다.`
+    : state.stopReason === "daily_limit" ? "" : state.lastError;
+  return { ...state, stopReason, lastError, ...limits, ready, intervalMinutes: AI_INTERVAL_MINUTES, usedToday };
+}
+
+async function saveAiResult(client: Pick<typeof pool, "query">, item: AiCandidate, result: AiResult) {
+  const prev = item.benefit;
+  const next = applyAi(prev, result, MODEL);
+  next.reviewStatus = aiReviewStatus(prev, next, result);
+  await client.query("BEGIN");
+  try {
+    const saved = await client.query(`UPDATE iroun_benefits
+      SET data=jsonb_set($2::jsonb,'{checkedAt}',coalesce(data->'checkedAt',$2::jsonb->'checkedAt')),updated_at=now()
+      WHERE id=$1 AND (data - 'checkedAt')=($3::jsonb - 'checkedAt') RETURNING id`,
+      [prev.id, JSON.stringify(next), JSON.stringify(prev)]);
+    if (!saved.rowCount || !await markAiProcessed(client, prev.id, item.hash)) {
+      await client.query("ROLLBACK");
+      return;
+    }
+    await audit("system:ai-structure", next.reviewStatus !== prev.reviewStatus ? `AI 정리·${next.reviewStatus}` : "AI 정리", prev.id, {
+      before: { reviewStatus: prev.reviewStatus, region: prev.region, rules: prev.rules },
+      after: { reviewStatus: next.reviewStatus, region: next.region, rules: next.rules, maxAmount: next.maxAmount },
+      ai: result,
+    }, client);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+  aiJob.processed[item.kind]++;
+  if (next.reviewStatus === "공개" && prev.reviewStatus !== "공개") aiJob.published++;
+  if (next.reviewStatus === "비공개" && prev.reviewStatus !== "비공개") aiJob.hidden++;
+}
+
+function stopAiRound(reason: StopReason, message: string) {
+  aiJob.stopReason = reason;
+  aiJob.lastError = message;
+}
+
+/** 회차와 일일 요청 수를 제한하고, 첫 API 오류에서 그 회차를 끝낸다. */
+export async function runAiStructuring(fetcher: typeof fetch = fetch): Promise<typeof aiJob & { skipped?: boolean }> {
   if (!aiReady() || aiJob.running) return { ...aiJob, skipped: true };
-  const rows = (await pool.query("SELECT data FROM iroun_benefits ORDER BY updated_at DESC")).rows.map((r) => r.data as Benefit);
-  const todo = rows.filter(needsAi).slice(0, limit);
-  Object.assign(aiJob, { running: true, total: todo.length, done: 0, failed: 0, published: 0, hidden: 0, startedAt: new Date().toISOString(), finishedAt: "", lastError: "" });
-  let i = 0;
-  const worker = async () => {
-    while (i < todo.length) {
-      const prev = todo[i++]!;
+  const { maxPerRun, maxPerDay } = aiLimits();
+  aiJob.running = true;
+  const client = await pool.connect().catch(() => null);
+  let acquired = false;
+  let releaseError: Error | undefined;
+  try {
+    if (!client) throw new Error("database unavailable");
+    acquired = (await client.query("SELECT pg_try_advisory_lock($1) AS locked", [AI_RUN_LOCK])).rows[0]?.locked === true;
+    if (!acquired) return { ...aiJob, skipped: true, running: false };
+    Object.assign(aiJob, {
+      total: 0, done: 0, failed: 0, published: 0, hidden: 0,
+      startedAt: new Date().toISOString(), finishedAt: "", lastError: "", model: MODEL,
+      stopReason: null, eligible: counts(), attempted: counts(), processed: counts(), tokens: emptyTokens(),
+    });
+    aiJob.eligible = await getAiCandidateCounts();
+    aiJob.total = aiJob.eligible.new + aiJob.eligible.unprocessed + aiJob.eligible.changed;
+    const usedToday = await getAiDailyUsage();
+    const allowance = Math.min(maxPerRun, maxPerDay - usedToday);
+    const todo = allowance > 0 ? await getAiCandidates(allowance) : [];
+
+    for (const item of todo) {
+      if (!await reserveAiDailyCall(maxPerDay)) {
+        stopAiRound("daily_limit", `일일 AI 공고 정리 한도 ${maxPerDay}건에 도달했습니다.`);
+        break;
+      }
+      aiJob.attempted[item.kind]++;
+      aiJob.done++;
+      let result: AiResult;
       try {
-        const text = await noticeText(prev, fetcher);
-        let out: { result: AiResult; model: string } | undefined;
-        for (let attempt = 0; attempt < 3 && !out; attempt++) {
-          try { out = await callClaude(prev.title, prev.agency, text, fetcher); }
-          catch (e) { if ((e as { retry?: boolean }).retry && attempt < 2) await new Promise((r) => setTimeout(r, 5000 * (attempt + 1))); else throw e; }
-        }
-        aiJob.model = out!.model;
-        const next = applyAi(prev, out!.result, out!.model);
-        next.reviewStatus = aiReviewStatus(prev, next, out!.result);
-        // 읽는 동안 확인 시각(checkedAt)만 갱신된 경우는 저장한다. 내용이 바뀌었으면 건너뛰고 다음에 다시 읽는다.
-        const saved = await pool.query(`UPDATE iroun_benefits SET data=jsonb_set($2::jsonb,'{checkedAt}',data->'checkedAt'),updated_at=now()
-          WHERE id=$1 AND (data->>'checkedAt'=$3 OR (data - 'checkedAt') = ($4::jsonb - 'checkedAt')) RETURNING id`, [prev.id, JSON.stringify(next), prev.checkedAt, JSON.stringify(prev)]);
-        if (saved.rowCount) {
-          await audit("system:ai-structure", next.reviewStatus !== prev.reviewStatus ? `AI 정리·${next.reviewStatus}` : "AI 정리", prev.id, { before: { reviewStatus: prev.reviewStatus, region: prev.region, rules: prev.rules }, after: { reviewStatus: next.reviewStatus, region: next.region, rules: next.rules, maxAmount: next.maxAmount }, ai: out!.result });
-          if (next.reviewStatus === "공개" && prev.reviewStatus !== "공개") aiJob.published++;
-          if (next.reviewStatus === "비공개" && prev.reviewStatus !== "비공개") aiJob.hidden++;
-        }
-        aiJob.done++;
-      } catch (e) {
-        aiJob.failed++; aiJob.done++;
-        aiJob.lastError = (e as Error).message.slice(0, 200);
-        // 키·결제·요청 형식 문제는 다른 공고도 똑같이 실패하므로 바로 멈춘다.
-        if (/사용 가능한 AI 모델 없음|\((400|401|403)\)/.test(aiJob.lastError)) { i = todo.length; }
+        result = await callClaude(item.input, fetcher, aiJob.tokens);
+      } catch (error) {
+        aiJob.failed++;
+        const detail = error instanceof Error && error.message.startsWith("Claude API ")
+          ? error.message : "Claude API 연결 또는 응답 읽기 실패";
+        stopAiRound("api_error", `${detail}. 이번 회차를 종료했습니다.`);
+        break;
+      }
+      await saveAiResult(client, item, result);
+    }
+    if (!aiJob.stopReason) {
+      if (await getAiDailyUsage() >= maxPerDay) {
+        stopAiRound("daily_limit", `일일 AI 공고 정리 한도 ${maxPerDay}건에 도달했습니다.`);
+      } else if (aiJob.done === maxPerRun && aiJob.total > maxPerRun) {
+        stopAiRound("run_limit", `회차당 AI 공고 정리 한도 ${maxPerRun}건에 도달했습니다.`);
       }
     }
-  };
-  try { await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker)); }
-  finally { aiJob.running = false; aiJob.finishedAt = new Date().toISOString(); logger.info({ ...aiJob }, "AI 공고 정리 완료"); }
+  } catch {
+    stopAiRound("error", "AI 공고 정리 중 저장소 오류가 발생해 이번 회차를 종료했습니다.");
+  } finally {
+    aiJob.finishedAt = acquired ? new Date().toISOString() : aiJob.finishedAt;
+    if (acquired) {
+      const completed = { ...aiJob, running: false };
+      logger.info({ ...completed, maxPerRun, maxPerDay }, "AI 공고 정리 회차 종료");
+      await storeFeedState(AI_STATE_KEY, completed).catch(() => logger.warn("AI 공고 정리 상태 기록 실패"));
+      await client?.query("SELECT pg_advisory_unlock($1)", [AI_RUN_LOCK]).catch(() => {
+        releaseError = new Error("AI advisory lock release failed");
+      });
+    } else if (aiJob.stopReason === "error") {
+      logger.warn("AI 공고 정리 실행 잠금 확인 실패");
+    }
+    client?.release(releaseError);
+    aiJob.running = false;
+  }
   return { ...aiJob };
 }

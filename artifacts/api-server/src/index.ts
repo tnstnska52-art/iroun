@@ -5,6 +5,7 @@ import { runMigrations } from "./lib/migrate";
 import { seedOfficial } from "./lib/official-seed";
 import { seedStanding } from "./lib/standing-programs";
 import { syncReviewAccounts } from "./lib/review-accounts";
+import { backfillAiNoticeInputs, getAiCandidateCounts } from "./lib/ai-notice-input";
 import { pool } from "@workspace/db";
 
 const rawPort = process.env["PORT"];
@@ -41,9 +42,17 @@ const server=app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
-  const stop=startServiceScheduler();
+  let closing = false;
+  let stop = () => {};
+  void backfillAiNoticeInputs().then(async (backfilled) => {
+    const eligible = await getAiCandidateCounts();
+    logger.info({ backfilled, total: eligible.new + eligible.unprocessed + eligible.changed, eligible }, "AI 공고 정리 대기 집계");
+  }).catch(() => logger.warn("AI 공고 원문 지문 준비 실패")).finally(() => {
+    if (!closing) stop = startServiceScheduler();
+  });
   for(const signal of ["SIGTERM","SIGINT"] as const)process.once(signal,()=>{
     logger.info({signal},"Development server shutdown requested");
+    closing = true;
     stop();
     server.close(()=>process.exit(0));
     setTimeout(()=>process.exit(1),5000).unref();

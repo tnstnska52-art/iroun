@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { aiReady, applyAi, aiReviewStatus, type AiResult } from "./ai-structure";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { aiReady, applyAi, aiReviewStatus, runAiStructuring, type AiResult } from "./ai-structure";
 import { matchBenefit, type Benefit } from "./benefit-domain";
+
+const mocks = vi.hoisted(() => ({
+  candidates: vi.fn(), counts: vi.fn(), daily: vi.fn(), reserve: vi.fn(), processed: vi.fn(),
+  status: vi.fn(), query: vi.fn(), release: vi.fn(),
+}));
+vi.mock("@workspace/db", () => ({ pool: { connect: async () => ({ query: mocks.query, release: mocks.release }) } }));
+vi.mock("./ai-notice-input", () => ({
+  getAiCandidates: mocks.candidates, getAiCandidateCounts: mocks.counts,
+  getAiDailyUsage: mocks.daily, reserveAiDailyCall: mocks.reserve, markAiProcessed: mocks.processed,
+}));
+vi.mock("./public-feeds", () => ({ storedFeedState: async () => ({}), storeFeedState: mocks.status }));
+vi.mock("./logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 const base: Benefit = {
   id: "bizinfo-PBLN_000000000000001", title: "[경기] 시흥시 소상공인 경영개선 지원", kind: "지원금", audience: "사업", category: "경영", region: "관할 확인 필요",
@@ -15,6 +27,72 @@ const ai: AiResult = {
 };
 const now = new Date("2026-10-19T03:00:00Z");
 const profile = (biz: Record<string, unknown>) => ({ personal: {}, businesses: [{ id: "w", ...biz }], step: 0 }) as never;
+
+describe("AI 공고 정리 회차 제한", () => {
+  const queue = Array.from({ length: 55 }, (_, i) => ({
+    benefit: { ...base, id: `${base.id}-${i}` }, input: `공식 원문 ${i}`, hash: `hash${i}`,
+    kind: ["new", "unprocessed", "changed"][i % 3],
+  }));
+
+  function configure(initialUsage = 0) {
+    let usage = initialUsage;
+    vi.stubEnv("IROUN_AI_STRUCTURING_ENABLED", "true");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    mocks.query.mockResolvedValue({ rows: [{ locked: true }], rowCount: 1 });
+    mocks.candidates.mockImplementation(async (limit: number) => queue.slice(0, limit));
+    mocks.counts.mockResolvedValue({ new: 19, unprocessed: 18, changed: 18 });
+    mocks.daily.mockImplementation(async () => usage);
+    mocks.reserve.mockImplementation(async (limit: number) => usage < limit && ++usage > 0);
+    mocks.processed.mockResolvedValue(true);
+    mocks.status.mockResolvedValue(undefined);
+  }
+
+  const success = () => new Response(JSON.stringify({
+    content: [{ type: "tool_use", name: "save_conditions", input: ai }],
+    usage: { input_tokens: 10, output_tokens: 2 },
+  }));
+
+  afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+  it("중지 상태에서 대기 목록도 읽거나 API를 호출하지 않음", async () => {
+    vi.stubEnv("IROUN_AI_STRUCTURING_ENABLED", "false");
+    const fetcher = vi.fn(async () => success());
+    expect(await runAiStructuring(fetcher)).toMatchObject({ skipped: true });
+    expect(mocks.candidates).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("정확히 저장한 메시지를 Haiku 4.5에 보내고 회차당 50건에서 종료", async () => {
+    configure();
+    vi.stubEnv("IROUN_AI_MAX_PER_RUN", "100");
+    const fetcher = vi.fn(async (..._request: Parameters<typeof fetch>) => success());
+    const round = await runAiStructuring(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(50);
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+      model: "claude-haiku-4-5", messages: [{ role: "user", content: queue[0]?.input }],
+    });
+    expect(round).toMatchObject({
+      stopReason: "run_limit", done: 50, failed: 0, processed: { new: 17, unprocessed: 17, changed: 16 },
+      tokens: { input: 500, output: 100 },
+    });
+  });
+
+  it("재기동해도 DB에 저장된 일일 한도가 남은 1건에서 중단", async () => {
+    configure(199);
+    const fetcher = vi.fn(async () => success());
+    expect(await runAiStructuring(fetcher)).toMatchObject({ stopReason: "daily_limit", done: 1 });
+    expect(await runAiStructuring(fetcher)).toMatchObject({ stopReason: "daily_limit", done: 0 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([400, 429, 529])("API 오류 %i에서 재시도나 다른 공고 호출 없이 종료", async (status) => {
+    configure();
+    const fetcher = vi.fn(async () => new Response("credit balance is too low", { status }));
+    expect(await runAiStructuring(fetcher)).toMatchObject({ stopReason: "api_error", done: 1, failed: 1 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(mocks.processed).not.toHaveBeenCalled();
+  });
+});
 
 describe("AI 공고 정리 실행 설정", () => {
   it("자동·수동 호출 모두 명시적으로 켜고 키가 있을 때만 준비된다", () => {

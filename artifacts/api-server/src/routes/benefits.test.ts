@@ -116,7 +116,10 @@ describe("실제 PostgreSQL 기반 API (인증 제공자만 테스트 대체)",(
   it("감사이력 부여·회수·수정 보존",async()=>{
     const r=await request(app).get("/api/admin/dashboard").set(headers(admin));
     expect(r.status).toBe(200);expect(r.body.audit.some((x:{action:string})=>x.action==="무상 이용권 회수")).toBe(true);
-    expect(r.body.connections.every((x:{name:string;status:string})=>x.name==="푸시"?x.status==="설정 대기":x.status==="미연동")).toBe(true);
+    expect(r.body.connections.find((x:{name:string})=>x.name==="AI 공고 정리")).toMatchObject({status:"중지"});
+    expect(r.body.connections.filter((x:{name:string})=>x.name!=="AI 공고 정리").every(
+      (x:{name:string;status:string})=>x.name==="푸시"?x.status==="설정 대기":x.status==="미연동",
+    )).toBe(true);
   });
   it("관리자 테스트 공고 등록·수정·마감·비공개와 공개차단",async()=>{
     const real=(await request(app).get("/api/benefits")).body[0];

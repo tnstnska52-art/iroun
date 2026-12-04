@@ -7,10 +7,10 @@ import {crmSyncReady,startCrmSync} from "./crm-contracts";
 import {pool} from "@workspace/db";
 import {runContractNotices} from "./contract-notices";
 import {checkLeadReady,flushCheckLeads} from "./check-leads";
-import {aiReady,runAiStructuring} from "./ai-structure";
+import {AI_INTERVAL_MINUTES,aiReady,runAiStructuring} from "./ai-structure";
 import {runBizinfoArchive} from "./bizinfo-archive";
 import {gov24BulkReady,hideDuplicates,kstartupReady,runGov24Bulk,runKstartup} from "./bulk-feeds";
-/** 기업마당 → 정부24 전체(하루 1번) → K-Startup → AI 정리 → 중복 정리. 출처 하나가 실패해도 나머지는 계속한다. */
+/** 기업마당 → 정부24 전체(하루 1번) → K-Startup → 중복 정리. 출처 하나가 실패해도 나머지는 계속한다. */
 export async function collectAll(){
   await runBizinfoFeed().catch(()=>logger.warn("기업마당 수집 실패: 관리자 확인 필요"));
   if(gov24BulkReady())await runGov24Bulk().then(r=>logger.info({result:(r as {status?:string;reason?:string}).status??(r as {reason?:string}).reason,welfare:(r as {welfareCreated?:number}).welfareCreated},"정부24 전체 수집")).catch(e=>logger.warn({err:(e as Error).message},"정부24 전체 수집 실패"));
@@ -24,7 +24,6 @@ export async function collectAll(){
   }
   // 기업마당 작년 마감 공고도 다 읽을 때까지 수집할 때마다 이어서 읽는다.
   if(bizinfoFeedConfiguration().ready)await runBizinfoArchive().catch(e=>logger.warn({err:(e as Error).message},"기업마당 작년 공고 수집 실패"));
-  if(aiReady())await runAiStructuring().catch(()=>logger.warn("AI 공고 정리 실패"));
   await hideDuplicates().catch(()=>logger.warn("중복 공고 정리 실패"));
 }
 /** 개인정보처리방침의 보유 기간이 지난 기록을 지운다(하루 한 번). */
@@ -58,12 +57,22 @@ export function startServiceScheduler(){
     }
   }
   const feedConfig=bizinfoFeedConfiguration();
-  logger.info({intervalMinutes:feedConfig.ready?feedConfig.intervalMinutes:null},aiReady()?"AI 공고 정리 활성":"AI 공고 정리 중지");
   if(feedConfig.ready){
-    // 수집이 끝나면 설정에 따라 AI 공고 정리를 실행한다.
     const run=()=>{void collectAll().catch(()=>logger.warn("공고 수집·정리 실패"));};
     run();
     timers.push(setInterval(run,feedConfig.intervalMinutes*60000));
+  }
+  const aiEnabled=aiReady();
+  logger.info({intervalMinutes:AI_INTERVAL_MINUTES},aiEnabled?"AI 공고 정리 활성":"AI 공고 정리 중지");
+  if(aiEnabled){
+    // 서버 시작 시에는 실행하지 않고 첫 주기가 지난 뒤에 실행한다.
+    timers.push(setInterval(()=>{
+      void runAiStructuring().then(async result=>{
+        if(!("skipped" in result)&&Object.values(result.processed).some(count=>count>0)){
+          await hideDuplicates().catch(()=>logger.warn("중복 공고 정리 실패"));
+        }
+      }).catch(()=>logger.warn("AI 공고 정리 실패"));
+    },AI_INTERVAL_MINUTES*60000));
   }
   if(process.env.IROUN_PUSH_SEND_ENABLED==="true"){
     timers.push(setInterval(()=>{void deliverDeadlines().then(()=>deliverDeadlines(undefined,undefined,Date.now(),"personalized")).then(()=>checkPushReceipts()).catch(()=>logger.warn("푸시 작업 실패: 제공자 확인 필요"));},60000));
