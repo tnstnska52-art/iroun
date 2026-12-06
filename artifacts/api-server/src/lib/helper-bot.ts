@@ -227,8 +227,11 @@ export function applyChoice(b: Benefit, facts: HelperFacts, recheck: HelperReche
 
 /* ---------- 메시지 ---------- */
 
+const compactSuggestions = (value: unknown): string[] => [...new Set((Array.isArray(value) ? value : [])
+  .map((item) => shortText(item, 40)).filter((item): item is string => !!item))].slice(0, 2);
+
 function message(benefitId: string, fields: Partial<HelperMessage>, ai = false): HelperMessage {
-  return { type: "helper", benefitId, ai, title: "", summary: "", points: [], note: "", ask: "", source: "", needsStaff: false, open: "", suggestions: [], ...fields };
+  return { type: "helper", benefitId, ai, title: "", summary: "", points: [], note: "", ask: "", source: "", needsStaff: false, open: "", ...fields, suggestions: compactSuggestions(fields.suggestions) };
 }
 const toPoints = (label: string, lines: string[], max = 4) => lines.slice(0, max).map((text) => ({ label, text: text.slice(0, 240) }));
 const plain = (m: HelperMessage) => [m.title, m.summary, ...m.points.map((p) => `${p.label}: ${p.text}`), m.note, m.ask].filter(Boolean).join(" ");
@@ -244,18 +247,19 @@ export function greetMessage(b: Benefit, docs: HelperDocs = {}): HelperMessage {
   return message(b.id, {
     title: b.title.slice(0, 60),
     summary: `${allDone ? "서류가 모두 올라왔어요. " : ""}‘${b.title}’ 지원사업에 궁금한 점을 말씀해 주세요.`,
-    points: [{ label: "서류", text: docLine.slice(0, 240) }, { label: "회사 요청", text: "궁금한 점이 풀리면 언제든 ‘회사에 요청하기’를 눌러 주세요." }],
+    points: [{ label: "서류", text: docLine.slice(0, 240) }, { label: "회사 요청", text: "궁금한 점이 풀리면 입력창 위의 ‘회사에 요청하기’를 눌러 주세요." }],
     note: "요청 전에 대표님 조건을 한 번 더 확인해 보시길 권해요. 막상 확인해 보면 조건이 맞지 않는 경우가 있어요.",
-    suggestions: [RECHECK_LABEL, "얼마를 어떻게 받나요?", "언제까지 신청해야 하나요?", "어떤 서류가 필요한가요?"],
+    suggestions: [RECHECK_LABEL, "어떤 서류가 필요한가요?"],
   });
 }
 
 function recheckMessage(b: Benefit, facts: HelperFacts, status: HelperStatus, lead = "확인"): HelperMessage {
   const known = describeFacts(facts).slice(0, 4);
   if (status.kind === "asking" && status.next) {
-    return message(b.id, { title: `${lead} 중이에요`, summary: `공고 기준: ${status.next.rule}`.slice(0, 300), ask: status.next.question, suggestions: status.next.choices });
+    return message(b.id, { title: `${lead} 중이에요`, summary: `공고 기준: ${status.next.rule}`.slice(0, 300), ask: status.next.question,
+      note: status.next.choices.includes("잘 모르겠어요") ? "잘 모르겠으면 ‘잘 모르겠어요’라고 입력해 주세요." : "", suggestions: status.next.choices });
   }
-  if (status.kind === "passed") return message(b.id, { title: "조건 확인 완료", summary: "알려주신 내용은 공고의 조건표와 맞아요.", points: known, note: "실제 서류는 지원기관이 심사해요. 선정이나 지급이 확정된 건 아니에요.", ask: "‘회사에 요청하기’를 누르면 담당자에게 넘어가요." });
+  if (status.kind === "passed") return message(b.id, { title: "조건 확인 완료", summary: "알려주신 내용은 공고의 조건표와 맞아요.", points: known, note: "실제 서류는 지원기관이 심사해요. 선정이나 지급이 확정된 건 아니에요.", ask: "입력창 위의 ‘회사에 요청하기’를 누르면 담당자에게 넘어가요." });
   if (status.kind === "review") return message(b.id, { title: "담당자 확인이 필요해요", summary: "여기서 확정할 수 없는 확인 사항이 남아 있어요.", points: toPoints("확인 필요", status.unknowns), note: "확인이 필요한 내용과 함께 회사에 요청할 수 있어요.", needsStaff: true, open: status.unknowns.slice(0, 3).join(" / ").slice(0, 200) });
   if (status.kind === "closed") return message(b.id, { title: "지금은 신청할 수 없어요", summary: "이 공고는 마감됐거나 신청 기간이 지났어요.", points: toPoints("사유", status.exclusions) });
   return message(b.id, { title: "조건이 맞지 않아요", summary: "알려주신 내용으로는 신청 대상이 아니에요.", points: toPoints("맞지 않는 조건", status.exclusions), note: "잘못 알려주신 내용이 있으면 다시 말씀해 주세요. 바로 다시 확인할게요." });
@@ -282,14 +286,15 @@ const INSTRUCTIONS = `당신은 ‘이로운사람들’ 계약 고객 창구의
 2. [공고]에 적힌 내용만 근거로 답합니다. 공고에 없는 사실·날짜·금액·연락처는 절대 지어내지 않습니다. ‘최대지원금액’은 공고에 적힌 최대 금액이며 실제 지급액이 아닙니다.
 3. “저도 받을 수 있나요?”처럼 본인의 자격·대상 여부를 묻거나 본인 조건을 알려주면 반드시 check_eligibility 도구를 호출하고 그 결과대로만 답합니다. 스스로 자격을 판정하지 않습니다. facts에는 고객이 본인 상황으로 직접 말한 것만 넣습니다. 결과에 ‘다음질문’이 있으면 확인된 내용을 짧게 말하고 그 질문 하나만 물으며, 선택지를 suggestions에 넣습니다.
 4. 공고에서 확인되지 않는 내용(‘공고에서확인못한조건’ 포함)이나 도구 결과가 ‘담당자 확인 필요’면 그 사실을 분명히 말하고 needsStaff를 true로 합니다.
-5. 담당자에게 넘어가는 방법은 화면의 ‘회사에 요청하기’ 버튼 하나뿐입니다. 고객은 언제든 누를 수 있고, 누르면 이 대화와 함께 담당자에게 전달됩니다. 고객이 사람·직원·담당자를 찾으면 needsStaff를 true로 하고 그 버튼을 안내합니다. “요청했다”, “접수됐다”고 말하지 않습니다.
+5. 담당자에게 넘어가는 방법은 입력창 위의 ‘회사에 요청하기’ 버튼 하나뿐입니다. 고객이 그 버튼을 눌러 전송을 확정하면 이 대화와 함께 담당자에게 전달됩니다. 고객이 사람·직원·담당자를 찾으면 needsStaff를 true로 하고 그 버튼을 안내합니다. 실제 전송 전에는 “요청했다”, “접수됐다”고 말하지 않습니다.
 6. 선정·지급을 보장하거나 확정하지 않습니다. 이름·연락처·사업자번호 같은 개인정보를 요구하지 않습니다. 실제 접수·선정·입금 내역은 조회할 수 없습니다.
 7. 대출·보증 승인을 보장하거나 대신 신청해 준다고 말하지 않습니다.
 8. 지원사업과 무관한 질문에는 이 상담이 다루는 범위만 짧게 안내합니다.
 
 [상담 서비스 안내]
 - 이로운사람들은 정부·지자체·공공기관 지원금 정보를 모아 안내하고 전문가와 연결하는 민간 서비스입니다. 정부기관이 아닙니다.
-- 담당자 상담 시간은 평일 09:00~18:00이며, 담당자가 확인한 뒤 연락합니다. 전화번호와 신청 대행 비용은 안내된 내용이 없습니다(담당자 확인 필요).
+- 담당자 상담 시간은 평일 09:00~18:00입니다. 고객이 상담·연락 가능 시간을 물었을 때만 안내합니다. 다른 질문이나 담당자 요청 방법에 대한 답변에는 이 시간을 반복해서 붙이지 않습니다.
+- 전화번호와 신청 대행 비용은 안내된 내용이 없습니다(담당자 확인 필요). 이 항목도 고객이 물었을 때만 안내합니다.
 - 이용 순서: 지원사업 선택 → 조건 확인하기 → 서류 올리기 → 서류업로드완료 → ${HELPER_NAME} 대화 → 회사에 요청하기.
 
 [말투와 형식]
@@ -298,10 +303,11 @@ const INSTRUCTIONS = `당신은 ‘이로운사람들’ 계약 고객 창구의
 - points: 결론을 뒷받침하는 핵심 0~4개. label은 2~6자(예: 지원액, 마감, 서류, 조건, 이유, 다음 할 일), text는 한 문장. summary와 같은 말을 반복하지 않습니다.
 - note: 꼭 알아야 할 주의나 확인 필요 사항 한 문장. 없으면 빈 문자열.
 - ask: 고객에게 되물을 질문이 있을 때만 한 문장. 없으면 빈 문자열.
+- suggestions: 이어서 물을 만한 짧은 질문은 최대 2개, 되도록 각각 16자 이내로 씁니다. 조건 확인 선택지도 최대 2개만 쓰고, 모른다고 답할 수 있으면 ‘잘 모르겠어요’라고 직접 입력할 수 있음을 note에 안내합니다.
 
 [출력]
 도구 호출이 끝난 뒤 마지막 답은 아래 JSON 하나만 출력합니다. 다른 글은 쓰지 않습니다.
-{"title":"무엇에 대한 답인지 알려주는 짧은 제목(15자 이내)","summary":"결론 한 문장","points":[{"label":"항목명","text":"내용 한 문장"}],"note":"","ask":"","source":"근거가 된 공고 항목 이름(예: 지원내용, 제출서류). 없으면 빈 문자열","needsStaff":false,"open":"needsStaff가 true일 때 담당자가 확인할 사항 한 줄, 아니면 빈 문자열","suggestions":["되물은 질문의 선택지 또는 이어서 물을 만한 짧은 질문 0~4개"]}`;
+{"title":"무엇에 대한 답인지 알려주는 짧은 제목(15자 이내)","summary":"결론 한 문장","points":[{"label":"항목명","text":"내용 한 문장"}],"note":"","ask":"","source":"근거가 된 공고 항목 이름(예: 지원내용, 제출서류). 없으면 빈 문자열","needsStaff":false,"open":"needsStaff가 true일 때 담당자가 확인할 사항 한 줄, 아니면 빈 문자열","suggestions":["되물은 질문의 선택지 또는 이어서 물을 만한 짧은 질문 0~2개"]}`;
 
 const TOOLS = [{
   name: "check_eligibility",
@@ -362,18 +368,53 @@ async function callClaude(body: Record<string, unknown>, deps: Required<Pick<Hel
   return data;
 }
 
-function parseReply(text: string): Partial<HelperMessage> | null {
+function asksStaffHours(question: string, history: HelperTurn[]): boolean {
+  const timing = /몇\s*시|시간|언제|평일|주말|토요일|일요일|휴일|오늘|지금|오전|오후|야간|밤/;
+  if (!timing.test(question)) return false;
+  const staff = /상담|담당자|직원|상담원|회사|연락|전화|통화|답변|답장|운영|영업|근무|업무/;
+  if (staff.test(question)) return true;
+  // “그럼 몇 시까지예요?” 같은 짧은 후속 질문은 직전 상담 맥락을 유지한다.
+  if (/지원사업|공고|신청|접수|입금|지급|서류|심사|교육/.test(question)) return false;
+  return /몇\s*시|평일|주말|토요일|일요일|휴일|야간/.test(question) || staff.test(history.at(-1)?.text ?? "");
+}
+
+function withoutUnaskedStaffHours(reply: Partial<HelperMessage>, question: string, history: HelperTurn[]): Partial<HelperMessage> | null {
+  if (asksStaffHours(question, history)) return reply;
+  let removed = false;
+  const staffHours = (value: string, label = "") => {
+    const content = label + " " + value;
+    // 업무 조건이 함께 담긴 문장은 보존한다. 담당자와 시각이 있다는 이유만으로 지우지 않는다.
+    if (/지원사업|공고|신청|접수|서류|마감|기한|제출|지급|입금|심사|선정|납부|교육|발급|보완|증빙|수령|수강|예약|방문|참여|계약|견적|증명|자격|기준|금액|금리|비용/.test(content)) return false;
+    const explicitHours = /(?:상담|응대)\s*(?:가능\s*)?시간|(?:담당자|상담원|직원|회사|콜센터)(?:의)?\s*(?:운영|영업|근무|업무|이용)\s*시간/.test(content);
+    return explicitHours && /평일|주말|휴일|영업일|오전|오후|야간|\d{1,2}\s*(?::\s*\d{2}|시)/.test(value);
+  };
+  // 명시적인 상담시간 문장만 지운다. 다른 안내가 섞였거나 의미가 애매하면 남긴다.
+  const clean = (value = "", label = "") => (value.match(/[^.!?。\n]+[.!?。\n]*/g) ?? [])
+    .filter((sentence) => {if (!staffHours(sentence, label)) return true; removed = true; return false;}).join("").trim();
+  let points = (reply.points ?? []).map((point) => ({ ...point, text: clean(point.text, point.label) })).filter((point) => point.text);
+  let summary = clean(reply.summary);
+  if (!summary && points.length) {
+    summary = points[0]!.text;
+    points = points.slice(1);
+  }
+  if (!summary) return null;
+  const note = clean(reply.note), ask = clean(reply.ask);
+  return { ...reply, summary, points, note, ask,
+    title: removed && /^(?:(?:담당자|직원|회사)\s*)?(?:상담|운영|근무|영업|이용)\s*시간$/.test(reply.title ?? "") ? "" : reply.title };
+}
+
+function parseReply(text: string, question: string, history: HelperTurn[]): Partial<HelperMessage> | null {
   try {
     const data = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
     const summary = shortText(data.summary ?? data.text, 300);
     if (!summary) return null;
     const points = (Array.isArray(data.points) ? data.points : []).map((p) => ({ label: shortText((p as HelperPoint | null)?.label, 14) ?? "", text: shortText((p as HelperPoint | null)?.text, 240) ?? "" })).filter((p) => p.text).slice(0, 5);
-    return {
+    return withoutUnaskedStaffHours({
       title: shortText(data.title, 50) ?? "", summary, points,
       note: shortText(data.note, 240) ?? "", ask: shortText(data.ask, 200) ?? "", source: shortText(data.source, 120) ?? "",
       needsStaff: data.needsStaff === true, open: shortText(data.open, 100) ?? "",
-      suggestions: (Array.isArray(data.suggestions) ? data.suggestions : []).map((s) => shortText(s, 40)).filter((s): s is string => !!s).slice(0, 4),
-    };
+      suggestions: compactSuggestions(data.suggestions),
+    }, question, history);
   } catch {
     return null;
   }
@@ -422,7 +463,7 @@ function normalizeRecheck(input: Partial<HelperRecheck> | undefined): HelperRech
 }
 const fallback = (benefitId: string) => message(benefitId, {
   title: "잠시 답변이 어려워요", summary: "지금은 답변을 준비하지 못했어요. 잠시 뒤 다시 물어봐 주세요.",
-  note: "급하시면 ‘회사에 요청하기’로 담당자에게 넘길 수 있어요.", needsStaff: true, open: "챗봇이 답하지 못한 고객 질문",
+  note: "급하시면 입력창 위의 ‘회사에 요청하기’로 담당자에게 넘길 수 있어요.", needsStaff: true, open: "챗봇이 답하지 못한 고객 질문",
 });
 
 export async function handleHelper(input: HelperRequest, deps: HelperDeps): Promise<HelperResponse> {
@@ -517,7 +558,7 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
       const response = await callClaude({ system, tools: TOOLS, messages }, { fetcher, env }, tokens);
       const uses = (response.content ?? []).filter((block) => block.type === "tool_use");
       if (response.stop_reason !== "tool_use" || !uses.length) {
-        reply = parseReply((response.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join(""));
+        reply = parseReply((response.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join(""), question, turns);
         break;
       }
       // 응답 내용(생각 블록 포함)은 그대로 다시 보내고, tool_use마다 tool_result를 하나씩 붙인다.
@@ -554,3 +595,4 @@ export async function handleHelper(input: HelperRequest, deps: HelperDeps): Prom
 }
 
 export const helperPlainText = plain;
+

@@ -80,6 +80,7 @@ describe("이로운도우미 요청 처리", () => {
     expect(res.messages[0]).toMatchObject({ ai: false, suggestions: expect.arrayContaining([RECHECK_LABEL]) });
     expect(res.messages[0]!.summary).toContain("궁금한 점을 말씀해 주세요");
     expect(res.messages[0]!.points[0]!.text).toContain("견적서");
+    expect(res.messages[0]!.suggestions).toHaveLength(2);
   });
 
   it("일반 질문은 Claude Sonnet 5.5가 답하고, 이 모델이 거부하는 설정을 보내지 않는다", async () => {
@@ -99,13 +100,58 @@ describe("이로운도우미 요청 처리", () => {
     const fetcher = vi.fn();
     const started = await call({ message: RECHECK_LABEL, facts: { province: "경기", district: "시흥시" } }, fetcher as unknown as typeof fetch);
     expect(started.recheck).toMatchObject({ active: true });
-    expect(started.messages[0]!.suggestions).toEqual(["예", "아니오", "잘 모르겠어요"]);
+    expect(started.messages[0]!.suggestions).toEqual(["예", "아니오"]);
+    expect(started.messages[0]!.note).toContain("‘잘 모르겠어요’라고 입력");
+    const unknown = await call({ message: "잘 모르겠어요", facts: started.facts, recheck: started.recheck }, fetcher as unknown as typeof fetch);
+    expect(unknown.recheck.skipped).toContain(started.recheck.key);
     const next = await call({ message: "예", facts: started.facts, recheck: started.recheck }, fetcher as unknown as typeof fetch);
     expect(Object.values(next.facts.confirmations ?? {})[0]).toMatchObject({ answer: "예" });
     expect(next.recheck.key).not.toBe(started.recheck.key);
     const stop = await call({ message: "아니오", facts: next.facts, recheck: next.recheck }, fetcher as unknown as typeof fetch);
     expect(stop.messages[0]!.title).toBe("조건이 맞지 않아요");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("질문과 무관한 상담 시간은 제거하고 공고의 접수 마감은 남긴다", async () => {
+    const fetcher = vi.fn(async () => text({ ...answer,
+      points: [{ label: "시간", text: "담당자 상담 시간은 평일 09:00~18:00이에요." },
+        { label: "마감", text: "접수 마감은 12월 31일 오후 6시예요." }],
+      note: "담당자 상담 시간은 평일 오전 9시부터 오후 6시까지예요. 공고의 서류를 먼저 준비해 주세요.",
+      suggestions: ["서류는 어디에 올리나요?", "서류는 어디에 올리나요?", "언제까지 신청해요?", "지원금은 얼마예요?"],
+    }));
+    const res = await call({ message: "필요한 서류를 알려 주세요" }, fetcher);
+    expect(res.messages[0]!.points).toEqual([{ label: "마감", text: "접수 마감은 12월 31일 오후 6시예요." }]);
+    expect(res.messages[0]!.note).toBe("공고의 서류를 먼저 준비해 주세요.");
+    expect(res.messages[0]!.suggestions).toEqual(["서류는 어디에 올리나요?", "언제까지 신청해요?"]);
+    expect(JSON.stringify(res.messages)).not.toContain("09:00");
+  });
+
+  it("담당자에게 제출할 시각은 상담시간으로 오인해 지우지 않는다", async () => {
+    const deadline = "신청 서류는 금요일 오후 5시까지 담당자에게 제출해야 해요.";
+    const response = { ...answer, title: "제출 기한", summary: deadline, points: [{ label: "제출", text: deadline }] };
+    const res = await call({ message: "서류는 어떻게 준비해요?" }, vi.fn(async () => text(response)));
+    expect(res.messages[0]!.summary).toBe(deadline);
+    expect(res.messages[0]!.points).toEqual(response.points);
+    expect(res.messages[0]!.ai).toBe(true);
+  });
+
+  it("상담시간과 제출 기한이 한 문장에 섞여 있으면 제목까지 그대로 보존한다", async () => {
+    const mixed = "담당자 상담 시간은 평일 09:00~18:00이고 서류는 금요일까지 제출해 주세요.";
+    const response = { ...answer, title: "상담 시간", summary: mixed, points: [{ label: "상담 시간", text: mixed }], note: mixed };
+    const res = await call({ message: "처리 방법을 알려 주세요" }, vi.fn(async () => text(response)));
+    expect(res.messages[0]).toMatchObject({ title: "상담 시간", summary: mixed, points: response.points, note: mixed, ai: true });
+  });
+
+  it.each(["담당자 상담 시간은 어떻게 돼요?", "운영시간이 언제예요?", "주말에도 상담할 수 있나요?"])("시간을 직접 묻는 질문은 답한다: %s", async (question) => {
+    const response = { ...answer, title: "상담 시간", summary: "담당자 상담 시간은 평일 09:00~18:00이에요.", points: [] };
+    const res = await call({ message: question }, vi.fn(async () => text(response)));
+    expect(res.messages[0]!.summary).toBe(response.summary);
+  });
+
+  it("상담 시간의 후속 질문은 맥락을 유지한다", async () => {
+    const response = { ...answer, summary: "담당자 상담 시간은 평일 09:00~18:00이에요.", points: [] };
+    const res = await call({ message: "그럼 몇 시까지예요?", history: [{ role: "helper", text: "담당자 상담 시간을 안내해 드릴게요." }] }, vi.fn(async () => text(response)));
+    expect(res.messages[0]!.summary).toBe(response.summary);
   });
 
   it("재확인: 글로 답하면 Claude가 도구를 부르고 코드가 판정한다", async () => {
@@ -222,3 +268,4 @@ describe("PR 검토 회귀", () => {
     expect(res.requestSummary?.recheck).toBe("담당자 확인 필요");
   });
 });
+
