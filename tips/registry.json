@@ -1342,6 +1342,153 @@
       "spec": "tips/posts/2026-12-02-jangaesiseol.json",
       "main_keyword": "장애인 고용시설 무상지원",
       "last_checked": "2026-12-02"
+    },
+    {
+      "key": "2026-영세개인사업자-체납액-징수특례",
+      "program": "영세 개인사업자 체납액 징수특례 (가산금·납부지연가산세 면제, 최대 5년 분납)",
+      "agency": "국세청",
+      "year": 2026,
+      "status": "active",
+      "notice": {
+        "title": "국세청 「영세 개인사업자, 체납액 징수특례 제도 신청하세요!」",
+        "date": "2026-10-28",
+        "official_pages": [
+          "https://www.korea.kr/multi/visualNewsView.do?newsId=148974425",
+          "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000092578"
+        ],
+        "verified_from": "2026.12.03 정책브리핑 국세청 카드뉴스(2026.10.28) 본문 텍스트 직접 확인. 기업마당 안내(2023.11.3 등록, 기간 ~2026.12.31)는 옛 기준이라 국세청 2026.10.28 안내를 따름"
+      },
+      "key_facts": {
+        "대상": "2025.12.31 이전 모든 개인사업 폐업(직전 3년 평균 총수입금액 15억 미만), 2020.1.1~2028.12.31 재기(재사업 1개월·취업 3개월·예술인/노무제공자 3개월)",
+        "혜택": "가산금·납부지연가산세 면제, 최대 5년 분납",
+        "세목": "종합소득세·부가가치세",
+        "체납액": "가산세 제외 8,000만 원 이하, 소멸특례(조특법 99조의5·99조의15) 적용자 제외",
+        "신청기한": "2029.12.31",
+        "신청처": "홈택스·모바일 홈택스, 관할 세무서 징세과(우편·방문)",
+        "문의": "126"
+      },
+      "post": {
+        "title": "체납액 징수특례 신청방법, 폐업 후 밀린 세금 가산세 면제? 최대 5년 분납 조건 정리",
+        "idx": 176888952,
+        "url": "https://www.irowoon.com/tips/?bmode=view&idx=176888952&t=board",
+        "published": "2026-12-08",
+        "updated": "2026-12-08"
+      },
+      "spec": "tips/posts/2026-12-03-chenapjingsu.json",
+      "html": "tips/html/2026-12-03-chenapjingsu.html",
+      "main_keyword": "체납액 징수특례",
+      "written": "2026-12-03",
+      "last_checked": "2026-12-03"
+    },
+    {
+      "key": "2026-근로자-휴가지원사업",
+      "program": "근로자 휴가지원사업 (1인당 국내여행 포인트 40만 원)",
+      "agency": "문화체육관광부 · 한국관광공사",
+      "year": 2026,
+      "status": "active",
+      "notice": {
+        "title": "『2026 근로자 휴가지원사업』 모집 공고",
+        "date": "2026-01-28",
+        "official_pages": [
+          "https://vacation.visitkorea.or.kr/travel/worker/renewal/workerMain.do",
+          "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000118496",
+          "https://www.korea.kr/news/policyNewsView.do?newsId=148938725"
+        ],
+        "verified_from": "2026.12.03 근로자 휴가지원사업 누리집 메인(분담 비율) + 누리집 공고 PDF(WebFetch 요약) + 정책브리핑 2026.1.29 기사 확인. 12월 현재 모집 상태는 공식 확인 못 함 — 글에 누리집 확인 권고"
+      },
+      "key_facts": {
+        "대상": "중소기업·소상공인·비영리민간단체·사회복지법인·시설 근로자, 소상공인·사회복지법인·시설은 대표·임원 가능, 전문직·법인 대표/등기임원 원칙 제외",
+        "분담": "근로자 20+기업 10+정부 10=40만 원 / 중견기업·누적 5년차 이상 중기업 20+15+5",
+        "규모": "10만 명 내외, 정부지원금 소진 시까지 선착순(2026.1.30 14시 시작)",
+        "사용": "휴가샵, 포인트 부여일~2026.12.31(변동 가능)",
+        "신청처": "vacation.visitkorea.or.kr 기업 단위",
+        "문의": "1670-1330"
+      },
+      "post": {
+        "title": "근로자 휴가지원사업 신청방법, 직원 휴가비 40만 원? 사장님 부담 10만 원 조건 정리",
+        "idx": 176888966,
+        "url": "https://www.irowoon.com/tips/?bmode=view&idx=176888966&t=board",
+        "published": "2026-12-08",
+        "updated": "2026-12-08"
+      },
+      "spec": "tips/posts/2026-12-03-hyugajiwon.json",
+      "html": "tips/html/2026-12-03-hyugajiwon.html",
+      "main_keyword": "근로자 휴가지원사업",
+      "written": "2026-12-03",
+      "last_checked": "2026-12-03"
+    },
+    {
+      "key": "2026-소상공인-비즈플러스카드",
+      "program": "소상공인 비즈플러스카드 지원사업 (개인·법인)",
+      "agency": "중소벤처기업부 · 신용보증재단중앙회 · IBK기업은행",
+      "year": 2026,
+      "status": "active",
+      "notice": {
+        "title": "2026년 소상공인(개인사업자·법인사업자) 비즈플러스카드 지원사업 시행 공고",
+        "date": "2026-03-23",
+        "official_pages": [
+          "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000119801",
+          "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000119802",
+          "https://www.mss.go.kr/site/smba/ex/bbs/View.do?cbIdx=86&bcIdx=1066507"
+        ],
+        "verified_from": "2026.12.03 기업마당 공고 상세(개인·법인) + 중기부 보도자료 제목·부제 확인. 보증료 등은 첨부 공고문에만 있어 글에 쓰지 않음"
+      },
+      "key_facts": {
+        "대상": "NCB 595~964점, 업력 6개월 이상, 매출액 기준 충족 소상공인",
+        "한도": "최대 1,000만 원",
+        "혜택(개인)": "연회비 면제, 최대 6개월 무이자, 발급 후 1년 이용액 3% 캐시백(최대 10만 원)",
+        "사용기간": "1년(최대 5년 이내 4년 연장)",
+        "신청": "지역신보 보증 신청 → IBK기업은행 카드 발급 신청",
+        "신청기간": "예산 소진 시까지",
+        "문의": "1588-7365"
+      },
+      "post": {
+        "title": "소상공인 비즈플러스카드 발급조건과 신청방법, 한도 최대 1,000만 원·캐시백 3% 정리",
+        "idx": 176888974,
+        "url": "https://www.irowoon.com/tips/?bmode=view&idx=176888974&t=board",
+        "published": "2026-12-08",
+        "updated": "2026-12-08"
+      },
+      "spec": "tips/posts/2026-12-03-bizplus.json",
+      "html": "tips/html/2026-12-03-bizplus.html",
+      "main_keyword": "비즈플러스카드",
+      "written": "2026-12-03",
+      "last_checked": "2026-12-03"
+    },
+    {
+      "key": "2026-소상공인-투자연계-립스-LIPS",
+      "program": "소상공인 투자연계 지원사업 립스(LIPS) 프로그램 (LIPSⅠ 매칭융자·LIPSⅡ 사업화)",
+      "agency": "중소벤처기업부 · 소상공인시장진흥공단",
+      "year": 2026,
+      "status": "active",
+      "notice": {
+        "title": "2026년 소상공인 투자연계 지원사업 립스(LIPS) 프로그램 소상공인 모집 공고",
+        "date": "2026-03-30",
+        "official_pages": [
+          "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000120117"
+        ],
+        "verified_from": "2026.12.03 기업마당 공고 상세 확인. 세부 자격·운영사 목록은 첨부 공고문에만 있어 글에 공고문 확인 권고"
+      },
+      "key_facts": {
+        "대상": "중기부 지정 운영사로부터 선투자받은 업력 1년 이상 소상공인",
+        "LIPSⅠ": "투자금 최대 5배, 최대 5억 매칭융자(정책자금)",
+        "LIPSⅡ": "투자금 최대 3배, 최대 2억 사업화(자부담 30%)",
+        "신청처": "LIPSⅠ 소상공인 정책자금 누리집, LIPSⅡ 소상공인24",
+        "신청기간": "예산 소진 시까지",
+        "문의": "042-363-7740·7724 / 070-7588-1823"
+      },
+      "post": {
+        "title": "소상공인 립스(LIPS) 신청방법, 투자받으면 정책자금 최대 5억 매칭? 조건 정리",
+        "idx": 176888981,
+        "url": "https://www.irowoon.com/tips/?bmode=view&idx=176888981&t=board",
+        "published": "2026-12-08",
+        "updated": "2026-12-08"
+      },
+      "spec": "tips/posts/2026-12-03-lips.json",
+      "html": "tips/html/2026-12-03-lips.html",
+      "main_keyword": "소상공인 립스",
+      "written": "2026-12-03",
+      "last_checked": "2026-12-03"
     }
   ],
   "skipped": [
@@ -1483,159 +1630,11 @@
     {
       "date": "2026-12-08",
       "program": "새 글 (0개 작성)",
-      "reason": "아임웹 로그인 만료(4회째)로 발행 불가. 미발행 글 원본 4개(pending_publish)가 다음 발행분 대부분을 채우고 있어 오늘은 새 원본을 더 쌓지 않음"
+      "reason": "정기 실행 때는 아임웹 로그인 만료로 발행 불가. 사장님 재로그인 후 미발행 원본 4개를 발행(하루 상한 5개 중 4개), 새 원본은 추가 작성하지 않음"
     }
   ],
   "pending_publish": {
-    "note": "2026.12.03 아임웹 로그인이 풀려 발행하지 못한 글 원본. build.py 통과·HTML 생성 완료. 다음 실행에서 로그인이 되면 README 발행 절차대로 먼저 올리고(하루 5개 상한에 포함), idx를 기록한 뒤 posts로 옮긴다. 새 글 후보 고를 때 이 목록도 중복 검사에 포함한다. / 2026.12.04도 로그인 만료로 발행 못 함. 다음 실행에서 이 4개를 먼저 올린다. / 2026.12.07도 로그인 만료로 발행 못 함. 다음 실행에서 이 4개를 먼저 올린다. / 2026.12.08도 로그인 만료로 발행 못 함. 다음 실행에서 이 4개를 먼저 올린다.",
-    "items": [
-      {
-        "key": "2026-영세개인사업자-체납액-징수특례",
-        "program": "영세 개인사업자 체납액 징수특례 (가산금·납부지연가산세 면제, 최대 5년 분납)",
-        "agency": "국세청",
-        "year": 2026,
-        "status": "draft_not_published",
-        "notice": {
-          "title": "국세청 「영세 개인사업자, 체납액 징수특례 제도 신청하세요!」",
-          "date": "2026-10-28",
-          "official_pages": [
-            "https://www.korea.kr/multi/visualNewsView.do?newsId=148974425",
-            "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000092578"
-          ],
-          "verified_from": "2026.12.03 정책브리핑 국세청 카드뉴스(2026.10.28) 본문 텍스트 직접 확인. 기업마당 안내(2023.11.3 등록, 기간 ~2026.12.31)는 옛 기준이라 국세청 2026.10.28 안내를 따름"
-        },
-        "key_facts": {
-          "대상": "2025.12.31 이전 모든 개인사업 폐업(직전 3년 평균 총수입금액 15억 미만), 2020.1.1~2028.12.31 재기(재사업 1개월·취업 3개월·예술인/노무제공자 3개월)",
-          "혜택": "가산금·납부지연가산세 면제, 최대 5년 분납",
-          "세목": "종합소득세·부가가치세",
-          "체납액": "가산세 제외 8,000만 원 이하, 소멸특례(조특법 99조의5·99조의15) 적용자 제외",
-          "신청기한": "2029.12.31",
-          "신청처": "홈택스·모바일 홈택스, 관할 세무서 징세과(우편·방문)",
-          "문의": "126"
-        },
-        "post": {
-          "title": "체납액 징수특례 신청방법, 폐업 후 밀린 세금 가산세 면제? 최대 5년 분납 조건 정리",
-          "idx": null,
-          "url": null,
-          "published": null,
-          "updated": null
-        },
-        "spec": "tips/posts/2026-12-03-chenapjingsu.json",
-        "html": "tips/html/2026-12-03-chenapjingsu.html",
-        "main_keyword": "체납액 징수특례",
-        "written": "2026-12-03",
-        "last_checked": "2026-12-03"
-      },
-      {
-        "key": "2026-근로자-휴가지원사업",
-        "program": "근로자 휴가지원사업 (1인당 국내여행 포인트 40만 원)",
-        "agency": "문화체육관광부 · 한국관광공사",
-        "year": 2026,
-        "status": "draft_not_published",
-        "notice": {
-          "title": "『2026 근로자 휴가지원사업』 모집 공고",
-          "date": "2026-01-28",
-          "official_pages": [
-            "https://vacation.visitkorea.or.kr/travel/worker/renewal/workerMain.do",
-            "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000118496",
-            "https://www.korea.kr/news/policyNewsView.do?newsId=148938725"
-          ],
-          "verified_from": "2026.12.03 근로자 휴가지원사업 누리집 메인(분담 비율) + 누리집 공고 PDF(WebFetch 요약) + 정책브리핑 2026.1.29 기사 확인. 12월 현재 모집 상태는 공식 확인 못 함 — 글에 누리집 확인 권고"
-        },
-        "key_facts": {
-          "대상": "중소기업·소상공인·비영리민간단체·사회복지법인·시설 근로자, 소상공인·사회복지법인·시설은 대표·임원 가능, 전문직·법인 대표/등기임원 원칙 제외",
-          "분담": "근로자 20+기업 10+정부 10=40만 원 / 중견기업·누적 5년차 이상 중기업 20+15+5",
-          "규모": "10만 명 내외, 정부지원금 소진 시까지 선착순(2026.1.30 14시 시작)",
-          "사용": "휴가샵, 포인트 부여일~2026.12.31(변동 가능)",
-          "신청처": "vacation.visitkorea.or.kr 기업 단위",
-          "문의": "1670-1330"
-        },
-        "post": {
-          "title": "근로자 휴가지원사업 신청방법, 직원 휴가비 40만 원? 사장님 부담 10만 원 조건 정리",
-          "idx": null,
-          "url": null,
-          "published": null,
-          "updated": null
-        },
-        "spec": "tips/posts/2026-12-03-hyugajiwon.json",
-        "html": "tips/html/2026-12-03-hyugajiwon.html",
-        "main_keyword": "근로자 휴가지원사업",
-        "written": "2026-12-03",
-        "last_checked": "2026-12-03"
-      },
-      {
-        "key": "2026-소상공인-비즈플러스카드",
-        "program": "소상공인 비즈플러스카드 지원사업 (개인·법인)",
-        "agency": "중소벤처기업부 · 신용보증재단중앙회 · IBK기업은행",
-        "year": 2026,
-        "status": "draft_not_published",
-        "notice": {
-          "title": "2026년 소상공인(개인사업자·법인사업자) 비즈플러스카드 지원사업 시행 공고",
-          "date": "2026-03-23",
-          "official_pages": [
-            "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000119801",
-            "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000119802",
-            "https://www.mss.go.kr/site/smba/ex/bbs/View.do?cbIdx=86&bcIdx=1066507"
-          ],
-          "verified_from": "2026.12.03 기업마당 공고 상세(개인·법인) + 중기부 보도자료 제목·부제 확인. 보증료 등은 첨부 공고문에만 있어 글에 쓰지 않음"
-        },
-        "key_facts": {
-          "대상": "NCB 595~964점, 업력 6개월 이상, 매출액 기준 충족 소상공인",
-          "한도": "최대 1,000만 원",
-          "혜택(개인)": "연회비 면제, 최대 6개월 무이자, 발급 후 1년 이용액 3% 캐시백(최대 10만 원)",
-          "사용기간": "1년(최대 5년 이내 4년 연장)",
-          "신청": "지역신보 보증 신청 → IBK기업은행 카드 발급 신청",
-          "신청기간": "예산 소진 시까지",
-          "문의": "1588-7365"
-        },
-        "post": {
-          "title": "소상공인 비즈플러스카드 발급조건과 신청방법, 한도 최대 1,000만 원·캐시백 3% 정리",
-          "idx": null,
-          "url": null,
-          "published": null,
-          "updated": null
-        },
-        "spec": "tips/posts/2026-12-03-bizplus.json",
-        "html": "tips/html/2026-12-03-bizplus.html",
-        "main_keyword": "비즈플러스카드",
-        "written": "2026-12-03",
-        "last_checked": "2026-12-03"
-      },
-      {
-        "key": "2026-소상공인-투자연계-립스-LIPS",
-        "program": "소상공인 투자연계 지원사업 립스(LIPS) 프로그램 (LIPSⅠ 매칭융자·LIPSⅡ 사업화)",
-        "agency": "중소벤처기업부 · 소상공인시장진흥공단",
-        "year": 2026,
-        "status": "draft_not_published",
-        "notice": {
-          "title": "2026년 소상공인 투자연계 지원사업 립스(LIPS) 프로그램 소상공인 모집 공고",
-          "date": "2026-03-30",
-          "official_pages": [
-            "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000120117"
-          ],
-          "verified_from": "2026.12.03 기업마당 공고 상세 확인. 세부 자격·운영사 목록은 첨부 공고문에만 있어 글에 공고문 확인 권고"
-        },
-        "key_facts": {
-          "대상": "중기부 지정 운영사로부터 선투자받은 업력 1년 이상 소상공인",
-          "LIPSⅠ": "투자금 최대 5배, 최대 5억 매칭융자(정책자금)",
-          "LIPSⅡ": "투자금 최대 3배, 최대 2억 사업화(자부담 30%)",
-          "신청처": "LIPSⅠ 소상공인 정책자금 누리집, LIPSⅡ 소상공인24",
-          "신청기간": "예산 소진 시까지",
-          "문의": "042-363-7740·7724 / 070-7588-1823"
-        },
-        "post": {
-          "title": "소상공인 립스(LIPS) 신청방법, 투자받으면 정책자금 최대 5억 매칭? 조건 정리",
-          "idx": null,
-          "url": null,
-          "published": null,
-          "updated": null
-        },
-        "spec": "tips/posts/2026-12-03-lips.json",
-        "html": "tips/html/2026-12-03-lips.html",
-        "main_keyword": "소상공인 립스",
-        "written": "2026-12-03",
-        "last_checked": "2026-12-03"
-      }
-    ]
+    "note": "2026.12.08 사장님 재로그인 후 미발행 4개를 모두 발행해 posts로 옮김",
+    "items": []
   }
 }
