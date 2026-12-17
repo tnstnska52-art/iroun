@@ -24,9 +24,38 @@ function allowedPath(method: string, path: string) {
   try { return /^\/api\/comm\/v1\/report\/inquiry\/[A-Za-z0-9_.:-]{1,200}$/.test(decodeURIComponent(path)); } catch { return false; }
 }
 
-export function createBizgoRelay(options: { secret: () => string; fetch?: typeof fetch; now?: () => number }) {
+const marketingTexts = new Map([
+  ["test", "[이로운] AI 마케터 긴급 문자 연결 테스트입니다."],
+  ["billing", "[이로운] 메타 광고 계정 제한 또는 결제 상태를 확인하세요."],
+  ["spike", "[이로운] 지원금 광고비 급증, 신규 유입이 적습니다. 집계 확인 필요"],
+  ["blind", "[이로운] 메타와 전산 수신을 연속 확인할 수 없습니다. 지출 확인 필요"],
+  ["recovery", "[이로운] 메타와 전산 조회가 복구됐습니다. 광고 변경 없음"],
+]);
+
+function exactFields(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).length === keys.length
+    && keys.every(key => Object.prototype.hasOwnProperty.call(value, key));
+}
+
+// The relay independently pins the owner, template and daily idempotency key.
+function allowedOwnerSms(payload: unknown, owner: string, time: number) {
+  if (!/^010\d{8}$/.test(owner) || !exactFields(payload, ["idempotencyKey", "idempotencyTtl", "destinations", "messageFlow"])) return false;
+  const { idempotencyKey, idempotencyTtl, destinations, messageFlow } = payload;
+  if (typeof idempotencyKey !== "string" || idempotencyTtl !== 86400) return false;
+  const day = new Date(time + 9 * 3600000).toISOString().slice(0, 10).replace(/-/g, "");
+  const prefix = "bp-marketing-" + day + "-";
+  const text = idempotencyKey.startsWith(prefix) && marketingTexts.get(idempotencyKey.slice(prefix.length));
+  if (!text || !Array.isArray(destinations) || destinations.length !== 1 || !exactFields(destinations[0], ["to"]) || destinations[0].to !== owner) return false;
+  if (!Array.isArray(messageFlow) || messageFlow.length !== 1 || !exactFields(messageFlow[0], ["sms"])) return false;
+  const sms = messageFlow[0].sms;
+  return exactFields(sms, ["from", "text"]) && sms.from === owner && sms.text === text;
+}
+
+export function createBizgoRelay(options: { secret: () => string; fetch?: typeof fetch; now?: () => number; ownerPhone?: () => string }) {
   const upstream = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
+  const ownerPhone = options.ownerPhone ?? (() => process.env.MARKETING_ALERT_RECIPIENT || "");
   const used = new Map<string, number>();
   let active = 0;
   return async ({ raw, timestamp, nonce, signature }: RelayInput): Promise<RelayResult> => {
@@ -49,7 +78,13 @@ export function createBizgoRelay(options: { secret: () => string; fetch?: typeof
       try {
         if (request.environment !== "production" || typeof request.body !== "string") throw Error();
         const payload = JSON.parse(request.body);
-        if (typeof payload.idempotencyKey !== "string" || !/^bp-today-[a-f0-9-]{1,100}$/.test(payload.idempotencyKey) || payload.idempotencyTtl !== 86400 || !Array.isArray(payload.destinations) || payload.destinations.length !== 1 || !Array.isArray(payload.messageFlow) || payload.messageFlow.length !== 1 || !payload.messageFlow[0].alimtalk || Object.keys(payload.messageFlow[0]).length !== 1) throw Error();
+        if (typeof payload.idempotencyKey === "string" && payload.idempotencyKey.startsWith("bp-marketing-")) {
+          if (!exactFields(request, ["apiKey", "environment", "method", "path", "body"]) || !allowedOwnerSms(payload, ownerPhone(), time) || request.body !== JSON.stringify(payload)) throw Error();
+        } else {
+          if (typeof payload.idempotencyKey !== "string" || !/^bp-today-[a-f0-9-]{1,100}$/.test(payload.idempotencyKey) || payload.idempotencyTtl !== 86400 || !Array.isArray(payload.destinations) || payload.destinations.length !== 1 || !Array.isArray(payload.messageFlow) || payload.messageFlow.length !== 1 || !payload.messageFlow[0].alimtalk || Object.keys(payload.messageFlow[0]).length !== 1) throw Error();
+          // Do not forward duplicate JSON fields with conflicting interpretations.
+          request.body = JSON.stringify(payload);
+        }
       } catch { return failure(400, "BIZGO_RELAY_INPUT"); }
     }
     active++;
