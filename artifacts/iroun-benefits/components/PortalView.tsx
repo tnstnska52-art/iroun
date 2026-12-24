@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Linking, Platform, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, BackHandler, Linking, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 import { File, Paths } from 'expo-file-system';
@@ -18,7 +18,7 @@ import { createPortalBackController } from '@/lib/portal-back';
  * - openUrl: 알림을 눌렀을 때처럼 창구 안의 특정 주소로 옮길 때(회사 창구 주소만 허용).
  * - pushToken: 이 휴대폰의 알림 주소. 창구가 로그인한 계정에 연결할 수 있게 넘겨준다.
  */
-export function PortalView({ active = true, openUrl, pushToken, pushPermission = 'pending' }: { active?: boolean; openUrl?: string | null; pushToken?: string | null; pushPermission?: PushPermission }) {
+export function PortalView({ active = true, onReady, openUrl, pushToken, pushPermission = 'pending' }: { active?: boolean; onReady?: (ready:boolean)=>void; openUrl?: string | null; pushToken?: string | null; pushPermission?: PushPermission }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const ref = useRef<WebView>(null);
@@ -26,6 +26,14 @@ export function PortalView({ active = true, openUrl, pushToken, pushPermission =
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [key, setKey] = useState(0);
+  useEffect(() => {
+    if (!loading || failed) onReady?.(true);
+  }, [failed, loading, onReady]);
+  useEffect(() => {
+    if (!onReady || !loading || failed) return;
+    const timer = setTimeout(() => setFailed(true), 20000);
+    return () => clearTimeout(timer);
+  }, [onReady, loading, failed, key]);
   const [note, setNote] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   const [start] = useState(() => (openUrl && staysInApp(openUrl) ? openUrl : CUSTOMER_PORTAL_URL));
   const loaded = useRef(false);
@@ -202,7 +210,11 @@ export function PortalView({ active = true, openUrl, pushToken, pushPermission =
         applicationNameForUserAgent={'IrounApp/' + APP_RELEASE_VERSION}
         style={{ flex: 1, backgroundColor: '#FFFFFF' }}
       />
-      {loading ? (
+      {loading && onReady ? (
+        <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#FFFFFF' }} testID="portal-brand">
+          <Image accessible accessibilityLabel="이로운사람들" source={require('../assets/images/splash-logo.png')} resizeMode="contain" style={{ width: '100%', height: '100%' }} />
+        </View>
+      ) : loading ? (
         <View pointerEvents="none" style={{ position: 'absolute', top: insets.top + 80, left: 0, right: 0, alignItems: 'center' }}>
           <ActivityIndicator color={c.primary} />
         </View>

@@ -77,6 +77,8 @@ function RootLayoutNav() {
 
 export default function RootLayout() {
   const [childMounted,setChildMounted]=useState(false);
+  const [portalReady,setPortalReady]=useState(false);
+  const nativePortal=PORTAL_ONLY && Platform.OS !== 'web';
   const onChildMounted=useCallback(()=>setChildMounted(true),[]);
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -91,11 +93,20 @@ export default function RootLayout() {
     'Pretendard-ExtraBold': require('../assets/fonts/Pretendard-ExtraBold.otf'),
   });
 
+  const surfaceReady=nativePortal ? portalReady : !!(fontsLoaded || fontError);
   useEffect(() => {
-    if (fontsLoaded || fontError) {
-      SplashScreen.hideAsync();
+    if (nativePortal && !surfaceReady) {
+      // A stalled page must not trap the user behind the OS splash screen.
+      const limit = setTimeout(() => { void SplashScreen.hideAsync().catch(() => {}); }, 4000);
+      return () => clearTimeout(limit);
     }
-  }, [fontsLoaded, fontError]);
+    if (surfaceReady) {
+      void SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [nativePortal, surfaceReady]);
+
+  // The portal uses its own web fonts. Start its session in parallel with native font loading.
+  if (nativePortal) return <PortalApp onReady={setPortalReady} />;
 
   if (!fontsLoaded && !fontError) return <Startup />;
 
@@ -132,7 +143,7 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
-function PortalApp() {
+function PortalApp({onReady}: {onReady?:(ready:boolean)=>void}) {
   const push = usePortalPush();
   useEffect(() => {
     // 웹에서는 창구 주소로 바로 옮긴다(다른 화면 안에 넣을 수 없게 막혀 있다).
@@ -143,7 +154,7 @@ function PortalApp() {
     <SafeAreaProvider>
       <ErrorBoundary>
         <StatusBar style="dark" />
-        <PortalView pushToken={push.token} pushPermission={push.permission} openUrl={push.openUrl} />
+        <PortalView onReady={onReady} pushToken={push.token} pushPermission={push.permission} openUrl={push.openUrl} />
       </ErrorBoundary>
     </SafeAreaProvider>
   );
