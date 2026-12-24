@@ -1,0 +1,14 @@
+name: Upload Iroun Benefits 1.2.2 to App Store Connect
+
+defaults:
+  tools:
+    node: '22.22.0'
+    pnpm: '10.28.0'
+
+jobs:
+  submit_ios:
+    name: Upload iOS 1.2.2 build 8 to App Store Connect
+    type: submit
+    params:
+      build_id: c522c91f-26dc-4c9e-a3db-d39d875cae8a
+      profile: production
