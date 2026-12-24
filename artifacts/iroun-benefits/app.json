@@ -2,7 +2,7 @@
   "expo": {
     "name": "이로운사람들",
     "slug": "iroun-benefits",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "iroun-benefits",
@@ -20,8 +20,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-foreground.png",
-        "backgroundImage": "./assets/images/adaptive-background.png",
-        "backgroundColor": "#EAF5FF"
+        "backgroundColor": "#FFFFFF"
       },
       "permissions": [
         "POST_NOTIFICATIONS",

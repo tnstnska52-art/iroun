@@ -1,7 +1,7 @@
 // Contract customers use the same CRM session and records on every surface.
 // Never append app tokens, phone numbers, or customer IDs to this URL.
 export const CUSTOMER_PORTAL_URL = 'https://go.irowoon.com/package-conditions';
-export const APP_RELEASE_VERSION = '1.2.2';
+export const APP_RELEASE_VERSION = '1.2.3';
 
 export type PortalResult = 'opened' | 'closed' | 'busy';
 type BrowserResult = { type: string };
