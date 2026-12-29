@@ -38,6 +38,21 @@ function exactFields(value: unknown, keys: string[]): value is Record<string, un
     && keys.every(key => Object.prototype.hasOwnProperty.call(value, key));
 }
 
+// Login codes use the approved owner sender and one fixed SMS format.
+function allowedLoginSms(payload: unknown, sender: string) {
+  if (typeof sender !== "string" || !/^010[0-9]{8}$/.test(sender)
+    || !exactFields(payload, ["idempotencyKey", "idempotencyTtl", "destinations", "messageFlow"])) return false;
+  const { idempotencyKey, idempotencyTtl, destinations, messageFlow } = payload;
+  if (typeof idempotencyKey !== "string" || !/^bp-login-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(idempotencyKey)
+    || idempotencyTtl !== 86400) return false;
+  if (!Array.isArray(destinations) || destinations.length !== 1 || !exactFields(destinations[0], ["to"])
+    || typeof destinations[0].to !== "string" || !/^010[0-9]{8}$/.test(destinations[0].to)) return false;
+  if (!Array.isArray(messageFlow) || messageFlow.length !== 1 || !exactFields(messageFlow[0], ["sms"])) return false;
+  const sms = messageFlow[0].sms;
+  return exactFields(sms, ["from", "text"]) && sms.from === sender && typeof sms.text === "string"
+    && /^\[이로운사람들\] 인증번호 [0-9]{6} \(3분 이내 입력\) 타인에게 알려주지 마세요\.$/.test(sms.text);
+}
+
 // The relay independently pins the owner, template and daily idempotency key.
 function allowedOwnerSms(payload: unknown, owner: string, time: number) {
   if (!/^010\d{8}$/.test(owner) || !exactFields(payload, ["idempotencyKey", "idempotencyTtl", "destinations", "messageFlow"])) return false;
@@ -78,7 +93,9 @@ export function createBizgoRelay(options: { secret: () => string; fetch?: typeof
       try {
         if (request.environment !== "production" || typeof request.body !== "string") throw Error();
         const payload = JSON.parse(request.body);
-        if (typeof payload.idempotencyKey === "string" && payload.idempotencyKey.startsWith("bp-marketing-")) {
+        if (typeof payload.idempotencyKey === "string" && payload.idempotencyKey.startsWith("bp-login-")) {
+          if (!exactFields(request, ["apiKey", "environment", "method", "path", "body"]) || !allowedLoginSms(payload, ownerPhone()) || request.body !== JSON.stringify(payload)) throw Error();
+        } else if (typeof payload.idempotencyKey === "string" && payload.idempotencyKey.startsWith("bp-marketing-")) {
           if (!exactFields(request, ["apiKey", "environment", "method", "path", "body"]) || !allowedOwnerSms(payload, ownerPhone(), time) || request.body !== JSON.stringify(payload)) throw Error();
         } else {
           if (typeof payload.idempotencyKey !== "string" || !/^bp-today-[a-f0-9-]{1,100}$/.test(payload.idempotencyKey) || payload.idempotencyTtl !== 86400 || !Array.isArray(payload.destinations) || payload.destinations.length !== 1 || !Array.isArray(payload.messageFlow) || payload.messageFlow.length !== 1 || !payload.messageFlow[0].alimtalk || Object.keys(payload.messageFlow[0]).length !== 1) throw Error();
